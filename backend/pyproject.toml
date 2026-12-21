@@ -17,5 +17,5 @@ ignore = ["S101", "B008", "S311"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-p no:warnings"
+addopts = "-p no:warnings -m \"not live\""
 markers = ["live: hits real upstream data services (deselect with -m 'not live')"]

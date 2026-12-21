@@ -1,0 +1,81 @@
+"""Detection runner end to end through the API, with the satellite archive replaced by synthetic rasters."""
+
+import json
+
+import numpy as np
+import pytest
+
+from app.services.sar import run as sar_run
+
+BBOX = [68.0, 27.4, 68.1, 27.5]
+
+
+def item(i, orbit, collection="sentinel-1-rtc"):
+    return {"id": f"{collection}-{i}", "collection": collection, "bbox": [67.5, 27.0, 68.5, 28.0],
+            "properties": {"sat:orbit_state": orbit}, "assets": {"vv": {"href": f"{collection}/{i}"}}}
+
+
+@pytest.fixture
+def archive(monkeypatch):
+    rng = np.random.default_rng(1)
+
+    def search(collection, bbox, start=None, end=None, **kw):
+        if collection != "sentinel-1-rtc":
+            return [item(0, None, collection)]
+        post = start >= "2022-08-01"
+        return [item(f"{'post' if post else 'pre'}{k}", "descending") for k in range(3)] + [item("asc", "ascending")]
+
+    def read(href, grid, **kw):
+        shape = (grid.height, grid.width)
+        if href.startswith("jrc-gsw") or href.startswith("cop-dem"):
+            return np.zeros(shape, dtype="float32")
+        lin = 10 ** (rng.normal(-9, 1, shape) / 10)
+        if "post" in href:
+            lin[: shape[0] // 2, : shape[1] // 2] = 10 ** (-21 / 10)
+        return lin.astype("float32")
+
+    monkeypatch.setattr(sar_run.pc, "search", search)
+    monkeypatch.setattr(sar_run.pc, "signed_href", lambda it, asset: it["assets"].get(asset, {"href": it["collection"]})["href"])
+    monkeypatch.setattr(sar_run, "read", read)
+
+
+def payload():
+    return {"kind": "detection", "params": {"place": {"name": "Larkana, Pakistan", "bbox": BBOX},
+            "pre": {"start": "2022-06-01", "end": "2022-06-30"}, "post": {"start": "2022-08-25", "end": "2022-09-10"}}}
+
+
+def test_detection_end_to_end(authed, archive):
+    a = authed.post("/api/analyses", json=payload()).json()["analysis"]
+    assert a["status"] == "succeeded", a.get("error")
+    res = a["result"]
+    st = res["stats"]
+    assert st["orbit"] == "descending" and st["scenes_pre"] == 3 and st["scenes_post"] == 3
+    assert 0.2 < st["flood_km2"] / st["aoi_km2"] < 0.3          # a quarter of the box was flooded
+    assert res["severity"] == "severe" and a["level"] == "severe"
+    assert res["briefing"]["headline"].startswith(f"{st['flood_km2']:,.1f} km²")
+    gj = json.loads(authed.get(f"/api/analyses/{a['id']}/files/flood.geojson").content)
+    assert gj["features"] and gj["features"][0]["properties"]["level"]
+    assert authed.get(f"/api/analyses/{a['id']}/files/overlay.png").content[:4] == b"\x89PNG"
+    # Second run of the same area compares with the first.
+    b = authed.post("/api/analyses", json=payload()).json()["analysis"]
+    assert b["result"]["comparison"]["previous_id"] == a["id"]
+
+
+def test_no_common_orbit_fails_cleanly(authed, monkeypatch):
+    monkeypatch.setattr(sar_run.pc, "search", lambda c, b, s=None, e=None, **k:
+                        [item("x", "ascending")] if s < "2022-08-01" else [item("y", "descending")])
+    a = authed.post("/api/analyses", json=payload()).json()["analysis"]
+    assert a["status"] == "failed" and a["error"]["code"] == "no_scenes"
+
+
+@pytest.mark.live
+def test_live_sindh_2022():
+    """Real Planetary Computer data: the 2022 Indus floods near Larkana. Run with -m live."""
+    class Ctx:
+        analysis_id = user_id = "live"
+        def report(self, *a): pass
+    sar_run.previous_detection = lambda *a: None
+    out = sar_run.run(Ctx(), {"place": {"name": "Larkana", "bbox": [68.0, 27.4, 68.4, 27.7]},
+                              "pre": {"start": "2022-06-01", "end": "2022-06-30"},
+                              "post": {"start": "2022-08-25", "end": "2022-09-10"}})
+    assert out.level in ("high", "severe") and out.result["stats"]["flood_km2"] > 150

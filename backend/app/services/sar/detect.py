@@ -106,8 +106,8 @@ def patches(flood: np.ndarray, grid: Grid, top: int = 25) -> list[dict]:
         r, c = centers[i]
         km2 = float(areas[i])
         out.append({"id": rank, "area_km2": round(km2, 3),
-                    "lat": round(nn - (r + 0.5) / grid.height * (nn - s), 5),
-                    "lon": round(w + (c + 0.5) / grid.width * (e - w), 5), "level": area_level(km2)})
+                    "lat": round(float(nn - (r + 0.5) / grid.height * (nn - s)), 5),
+                    "lon": round(float(w + (c + 0.5) / grid.width * (e - w)), 5), "level": area_level(km2)})
     return out
 
 
