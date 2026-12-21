@@ -1,0 +1,67 @@
+import { lazy, Suspense, useEffect } from 'react'
+import { BrowserRouter, Route, Routes, Outlet } from 'react-router-dom'
+import { useSession } from './session'
+import { RequireAuth } from './Guard'
+import { AppNav } from './AppNav'
+import { Toaster, LinkButton, Spinner } from '../components/ui'
+import Landing from '../features/landing/Landing'
+import { Login, Signup } from '../features/auth/AuthPages'
+
+const Workspace = lazy(() => import('../features/workspace/Workspace'))
+const Archive = lazy(() => import('../features/archive/Archive'))
+const Report = lazy(() => import('../features/report/Report'))
+const Account = lazy(() => import('../features/account/Account'))
+const Methodology = lazy(() => import('../features/methodology/Methodology'))
+
+const Fallback = () => <div className="grid min-h-[40vh] flex-1 place-items-center text-mute" role="status"><Spinner className="h-6 w-6" /><span className="sr-only">Loading</span></div>
+
+function AppShell() {
+  return (
+    <div className="flex h-[100dvh] flex-col">
+      <AppNav />
+      <main id="main" className="relative min-h-0 flex-1"><Suspense fallback={<Fallback />}><Outlet /></Suspense></main>
+    </div>
+  )
+}
+const NotFound = () => (
+  <main id="main" className="grid min-h-screen place-items-center px-6 text-center">
+    <div>
+      <p className="label">Error 404</p>
+      <h1 className="display mt-3 text-6xl">Off the map</h1>
+      <p className="mx-auto mt-3 max-w-sm text-mute">That page does not exist or has moved.</p>
+      <LinkButton to="/" className="mt-7">Back to Ambrosia</LinkButton>
+    </div>
+  </main>
+)
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/methodology" element={<Suspense fallback={<Fallback />}><Methodology /></Suspense>} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/app" element={<RequireAuth />}>
+        <Route element={<AppShell />}>
+          <Route index element={<Workspace />} />
+          <Route path="archive" element={<Archive />} />
+          <Route path="analyses/:id" element={<Report />} />
+          <Route path="account" element={<Account />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  )
+}
+
+export default function App() {
+  const load = useSession((s) => s.load)
+  useEffect(() => { load() }, [load])
+  return (
+    <BrowserRouter>
+      <a href="#main" className="skip">Skip to content</a>
+      <AppRoutes />
+      <Toaster />
+    </BrowserRouter>
+  )
+}

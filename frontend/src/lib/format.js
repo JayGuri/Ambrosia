@@ -1,0 +1,8 @@
+export const fmt = (n, d = 1) => (n == null || Number.isNaN(n) ? '–' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d }))
+export const pct = (p, d = 0) => (p == null ? '–' : `${(p * 100).toFixed(d)}%`)
+export const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '–')
+export const day = (iso) => new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+export const ymd = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` }
+export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
+export const KIND_LABEL = { detection: 'Flood detection', forecast: 'Flood forecast', risk: 'District risk', lifeline: 'Lifeline access' }
+export const STATUS_LABEL = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed' }

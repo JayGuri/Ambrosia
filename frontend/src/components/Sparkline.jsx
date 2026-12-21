@@ -1,0 +1,24 @@
+import { LEVEL_HEX } from '../lib/severity'
+import { day } from '../lib/format'
+
+/** 7-day probability bars. Each bar has a text label so it is readable without colour. */
+export default function Sparkline({ days }) {
+  const w = 280, h = 70
+  const bw = w / days.length
+  return (
+    <figure>
+      <svg viewBox={`0 0 ${w} ${h + 16}`} className="w-full" role="img" aria-label={`Daily flood probability: ${days.map((d) => `${day(d.date)} ${Math.round(d.probability * 100)}%`).join(', ')}`}>
+        {days.map((d, i) => {
+          const bh = Math.max(2, d.probability * h)
+          return (
+            <g key={d.date}>
+              <rect x={i * bw + 4} y={h - bh} width={bw - 8} height={bh} fill={LEVEL_HEX[d.level]} />
+              <text x={i * bw + bw / 2} y={h + 12} textAnchor="middle" fontSize="9" fill="#a0aab8" fontFamily="JetBrains Mono">{Math.round(d.probability * 100)}</text>
+            </g>
+          )
+        })}
+      </svg>
+      <figcaption className="label mt-1">Probability % by day</figcaption>
+    </figure>
+  )
+}
