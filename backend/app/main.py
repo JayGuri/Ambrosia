@@ -47,19 +47,57 @@ async def lifespan(_: FastAPI):
     jobs.shutdown()
 
 
+class BodyLimit:
+    """Pure ASGI middleware: 413 once more than max_bytes of request body arrive, whatever the headers claim."""
+
+    def __init__(self, app, max_bytes: int):
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        declared = dict(scope.get("headers") or []).get(b"content-length")
+        if declared and declared.isdigit() and int(declared) > self.max_bytes:
+            return await self._reject(send)
+        # Buffer the body (bounded by max_bytes) before the app sees it, then replay it.
+        body, more = bytearray(), True
+        while more:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+            if len(body) > self.max_bytes:
+                return await self._reject(send)
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, replay, send)
+
+    @staticmethod
+    async def _reject(send):
+        await JSONResponse(error_body("payload_too_large", "Request body is too large."), status_code=413)(
+            {"type": "http"}, None, send)
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="AMBROSIA API", version=VERSION, lifespan=lifespan,
                   docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
     install_error_handlers(app)
+    app.add_middleware(BodyLimit, max_bytes=MAX_BODY)
     app.add_middleware(CORSMiddleware, allow_origins=[s.frontend_url.rstrip("/")], allow_credentials=True,
                        allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
-        if int(request.headers.get("content-length") or 0) > MAX_BODY:
-            return JSONResponse(error_body("payload_too_large", "Request body is too large."), status_code=413)
         t0 = time.perf_counter()
         response = await call_next(request)
         ms = (time.perf_counter() - t0) * 1000

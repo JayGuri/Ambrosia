@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
@@ -32,6 +32,8 @@ class User(Base):
     google_sub: Mapped[str | None] = mapped_column(String(64), unique=True)
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None]
+    usage_day: Mapped[date | None]  # UTC day usage_count refers to
+    usage_count: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 

@@ -11,13 +11,13 @@ from datetime import UTC, datetime, timedelta
 import bcrypt
 import jwt
 from fastapi import Depends, Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session
 
 from app.config import PLAN_LIMITS, get_settings
 from app.db import get_db
 from app.errors import ApiError
-from app.models import Analysis, User
+from app.models import User
 
 COOKIE = "ambrosia_session"
 ALGO = "HS256"
@@ -110,6 +110,8 @@ class SlidingLimiter:
 
 
 login_limiter = SlidingLimiter(get_settings().login_max_failures, get_settings().login_window_s)
+# Looser per-IP ceiling so one address can't spray many accounts, without locking out a shared NAT.
+ip_limiter = SlidingLimiter(get_settings().login_max_failures * 5, get_settings().login_window_s)
 
 
 def client_ip(request: Request) -> str:
@@ -118,9 +120,22 @@ def client_ip(request: Request) -> str:
 
 # ── quotas ──
 def analyses_today(db: Session, user: User) -> int:
-    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).replace(tzinfo=None)
-    return db.scalar(select(func.count()).select_from(Analysis)
-                     .where(Analysis.user_id == user.id, Analysis.created_at >= start)) or 0
+    """Analyses started today (UTC). Counted on the user row, so deleting analyses doesn't refund quota."""
+    return user.usage_count if user.usage_day == datetime.now(UTC).date() else 0
+
+
+def claim_quota(db: Session, user: User) -> bool:
+    """Atomically take one unit of today's quota; False when it is used up. Safe under concurrent requests."""
+    today = datetime.now(UTC).date()
+    claimed = db.execute(
+        update(User)
+        .where(User.id == user.id,
+               or_(User.usage_day.is_(None), User.usage_day != today, User.usage_count < daily_limit(user)))
+        .values(usage_count=case((User.usage_day == today, User.usage_count + 1), else_=1), usage_day=today)
+    ).rowcount == 1
+    db.commit()
+    db.refresh(user)
+    return claimed
 
 
 def effective_plan(user: User) -> str:

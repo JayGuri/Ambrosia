@@ -69,3 +69,53 @@ def test_google_disabled(client):
 def test_google_callback_rejects_bad_state(client):
     r = client.get("/api/auth/google/callback?code=x&state=y", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/login?error=oauth_failed"
+
+
+def test_lockout_is_per_account_and_success_does_not_clear_other_accounts(client):
+    signup(client, "a@example.org")
+    signup(client, "b@example.org")
+    client.cookies.clear()
+    for _ in range(10):
+        client.post("/api/auth/login", json={"email": "a@example.org", "password": "wrong-password"})
+    # Account a is locked even though the attacker could rotate IPs; account b still works from this IP.
+    assert client.post("/api/auth/login", json={"email": "a@example.org", "password": "correct-horse-1"}).status_code == 429
+    assert client.post("/api/auth/login", json={"email": "b@example.org", "password": "correct-horse-1"}).status_code == 200
+    assert client.post("/api/auth/login", json={"email": "a@example.org", "password": "correct-horse-1"}).status_code == 429
+
+
+def test_ip_ceiling_across_accounts(client):
+    for i in range(50):
+        client.post("/api/auth/login", json={"email": f"x{i}@example.org", "password": "wrong-password"})
+    r = client.post("/api/auth/login", json={"email": "fresh@example.org", "password": "wrong-password"})
+    assert r.status_code == 429
+
+
+def test_google_does_not_link_onto_password_account(client, monkeypatch):
+    from app.config import get_settings
+    from app.routers import auth as auth_router
+
+    signup(client, "victim@example.org")
+    client.cookies.clear()
+    s = get_settings()
+    monkeypatch.setattr(s, "google_client_id", "cid")
+    monkeypatch.setattr(s, "google_client_secret", "csecret")
+
+    def fake_request_json(method, url, **kw):
+        if "token" in url:
+            return {"access_token": "t"}
+        return {"sub": "g-123", "email": "victim@example.org", "email_verified": True, "name": "V"}
+
+    monkeypatch.setattr(auth_router, "request_json", fake_request_json)
+    client.cookies.set("ambrosia_oauth_state", "st")
+    r = client.get("/api/auth/google/callback?code=c&state=st", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login?error=account_exists"
+    assert "ambrosia_session" not in r.headers.get("set-cookie", "")
+
+
+def test_body_limit_counts_bytes_without_content_length(client):
+    def chunks():
+        for _ in range(20):
+            yield b"x" * 100_000
+
+    r = client.post("/api/auth/login", content=chunks(), headers={"content-type": "application/json"})
+    assert r.status_code == 413 and r.json()["error"]["code"] == "payload_too_large"

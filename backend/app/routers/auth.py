@@ -22,6 +22,7 @@ from app.security import (
     client_ip,
     current_user,
     hash_password,
+    ip_limiter,
     issue_session,
     login_limiter,
     user_dict,
@@ -81,8 +82,8 @@ def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)) ->
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
-    key = client_ip(request)
-    wait = login_limiter.retry_after(key)
+    keys = (f"email:{body.email.lower()}", f"ip:{client_ip(request)}")
+    wait = max(login_limiter.retry_after(keys[0]), ip_limiter.retry_after(keys[1]))
     if wait:
         raise ApiError(429, "rate_limited", "Too many failed sign-in attempts. Try again later.",
                        headers={"Retry-After": str(wait)})
@@ -90,11 +91,12 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if user is None:
         burn_time()
     if user is None or not verify_password(body.password, user.password_hash):
-        login_limiter.hit(key)
+        login_limiter.hit(keys[0])
+        ip_limiter.hit(keys[1])
         if user is not None and user.password_hash is None:
             raise ApiError(401, "invalid_credentials", "This account uses Google sign-in.")
         raise ApiError(401, "invalid_credentials", "Email or password is incorrect.")
-    login_limiter.reset(key)
+    login_limiter.reset(keys[0])
     issue_session(response, user)
     return {"user": user_dict(db, user)}
 
@@ -155,8 +157,13 @@ def google_callback(request: Request, code: str = "", state: str = "", db: Sessi
     if not info.get("email") or not info.get("email_verified"):
         return fail
 
-    user = db.scalar(select(User).where(User.google_sub == info["sub"])) or \
-        db.scalar(select(User).where(User.email == info["email"].lower()))
+    user = db.scalar(select(User).where(User.google_sub == info["sub"]))
+    if user is None:
+        user = db.scalar(select(User).where(User.email == info["email"].lower()))
+        # Local signups don't prove email ownership, so linking Google onto one could hand a squatter's
+        # account (and password) to the real owner, or vice versa. Ask them to use their password instead.
+        if user is not None and user.password_hash is not None:
+            return RedirectResponse("/login?error=account_exists", status_code=302)
     if user is None:
         user = User(email=info["email"].lower(), name=info.get("name"), auth_provider="google")
         db.add(user)

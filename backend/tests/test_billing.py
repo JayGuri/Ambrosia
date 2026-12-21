@@ -42,3 +42,22 @@ def test_verify_upgrades_plan(authed, monkeypatch):
     user = ok.json()["user"]
     assert ok.status_code == 200 and user["plan"] == "pro" and user["usage"]["daily_limit"] == 100
     assert user["plan_expires_at"]
+
+
+def test_verify_is_one_time_and_bad_signature_cannot_reset(authed, monkeypatch):
+    from app.config import get_settings
+    from app.db import session_scope
+    from app.models import Payment, User
+
+    s = get_settings()
+    monkeypatch.setattr(s, "razorpay_key_id", "rzp_test_x")
+    monkeypatch.setattr(s, "razorpay_key_secret", "s3cret")
+    with session_scope() as db:
+        uid = db.query(User).one().id
+        db.add(Payment(user_id=uid, provider_order_id="order_7", plan="pro", amount=39900))
+    sig = hmac.new(b"s3cret", b"order_7|pay_7", hashlib.sha256).hexdigest()
+    good = {"razorpay_order_id": "order_7", "razorpay_payment_id": "pay_7", "razorpay_signature": sig}
+    first = authed.post("/api/billing/verify", json=good).json()["user"]["plan_expires_at"]
+    authed.post("/api/billing/verify", json={**good, "razorpay_signature": "bad"})
+    again = authed.post("/api/billing/verify", json=good).json()["user"]["plan_expires_at"]
+    assert first == again  # replaying a verified payment never extends the plan twice

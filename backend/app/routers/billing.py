@@ -14,7 +14,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import PLAN_LIMITS, get_settings
@@ -88,11 +88,11 @@ def verify(body: VerifyIn, user: User = Depends(current_user), db: Session = Dep
         raise ApiError(404, "not_found", "Order not found.")
     if not signature_valid(body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature,
                            get_settings().razorpay_key_secret):
-        pay.status = "failed"
-        db.commit()
         raise ApiError(400, "invalid_signature", "Payment could not be verified.")
-    if pay.status != "paid":
-        pay.status, pay.provider_payment_id = "paid", body.razorpay_payment_id
+    # One-time transition: only the request that flips created -> paid grants the plan.
+    flipped = db.execute(update(Payment).where(Payment.id == pay.id, Payment.status != "paid")
+                         .values(status="paid", provider_payment_id=body.razorpay_payment_id)).rowcount
+    if flipped == 1:
         base = user.plan_expires_at if user.plan == pay.plan and user.plan_expires_at and user.plan_expires_at > utcnow() \
             else utcnow()
         user.plan, user.plan_expires_at = pay.plan, base + timedelta(days=PLAN_DAYS)

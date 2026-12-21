@@ -116,3 +116,11 @@ def test_lifeline_flood_source_validation(authed):
         "place": {"name": "Navi Mumbai", "bbox": [72.95, 18.98, 73.1, 19.12]},
         "flood": {"source": "circle", "lat": 19.03, "lon": 73.02, "radius_m": 50}}})
     assert r.status_code == 422 and any("radius_m" in k for k in r.json()["error"]["details"]["fields"])
+
+
+def test_deleting_analyses_does_not_refund_quota(authed, fake_runner):
+    for _ in range(10):
+        aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+        authed.delete(f"/api/analyses/{aid}")
+    assert authed.post("/api/analyses", json=detection_payload()).status_code == 429
+    assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == 10

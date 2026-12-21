@@ -17,7 +17,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import Analysis, AnalysisFile, User
 from app.schemas import KIND_TITLES, AnalysisIn
-from app.security import analyses_today, current_user, daily_limit
+from app.security import claim_quota, current_user, daily_limit
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -47,7 +47,7 @@ def owned(db: Session, user: User, analysis_id: str) -> Analysis:
 @router.post("", status_code=202)
 def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     limit = daily_limit(user)
-    if analyses_today(db, user) >= limit:
+    if not claim_quota(db, user):
         raise ApiError(429, "quota_exceeded",
                        f"You've used all {limit} analyses on the {user.plan} plan today. Upgrade or try again tomorrow.")
     p = req.params
