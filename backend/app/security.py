@@ -3,6 +3,8 @@ login throttling and plan quotas."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
 import threading
 import time
@@ -50,7 +52,8 @@ def burn_time() -> None:
 def issue_session(response: Response, user: User) -> None:
     s = get_settings()
     now = datetime.now(UTC)
-    token = jwt.encode({"sub": user.id, "iat": now, "exp": now + timedelta(days=s.session_days)}, s.jwt_secret, ALGO)
+    token = jwt.encode({"typ": "session", "sub": user.id, "iat": now, "exp": now + timedelta(days=s.session_days)},
+                       s.jwt_secret, ALGO)
     response.set_cookie(COOKIE, token, max_age=s.session_days * 86400, httponly=True, secure=s.secure_cookies,
                         samesite="lax", path="/")
 
@@ -71,6 +74,8 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
         payload = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO])
     except jwt.PyJWTError:
         raise _unauthorized() from None
+    if payload.get("typ") != "session":
+        raise _unauthorized()
     user = db.get(User, payload.get("sub"))
     if user is None:
         raise _unauthorized()
@@ -84,8 +89,8 @@ class SlidingLimiter:
     ponytail: in-process memory — correct for a single API process; move to Redis if scaled out.
     """
 
-    def __init__(self, limit: int, window_s: int):
-        self.limit, self.window = limit, window_s
+    def __init__(self, limit: int, window_s: int, max_keys: int = 100_000):
+        self.limit, self.window, self.max_keys = limit, window_s, max_keys
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
@@ -111,7 +116,7 @@ class SlidingLimiter:
             q = self._trim(key, now)
             if q and len(q) >= self.limit:
                 return int(self.window - (now - q[0])) + 1
-            self._hits[key].append(now)
+            self._insert(key, now)
             return 0
 
     def release(self, key: str) -> None:
@@ -123,13 +128,16 @@ class SlidingLimiter:
                 if not q:
                     del self._hits[key]
 
+    def _insert(self, key: str, now: float) -> None:
+        """Caller holds the lock."""
+        if len(self._hits) >= self.max_keys:  # ponytail: crude sweep under key-spraying; Redis if scaled out
+            for k in list(self._hits):
+                self._trim(k, now)
+        self._hits[key].append(now)
+
     def hit(self, key: str) -> None:
         with self._lock:
-            now = time.time()
-            if len(self._hits) > 100_000:  # ponytail: crude sweep under key-spraying; Redis if scaled out
-                for k in list(self._hits):
-                    self._trim(k, now)
-            self._hits[key].append(now)
+            self._insert(key, time.time())
 
     def reset(self, key: str) -> None:
         with self._lock:
@@ -152,10 +160,16 @@ def client_ip(request: Request) -> str:
         addr = ipaddress.ip_address(host)
     except ValueError:
         return host
+    if addr.version == 6 and addr.ipv4_mapped:
+        return str(addr.ipv4_mapped)
     return str(ipaddress.ip_network(f"{addr}/64", strict=False)) if addr.version == 6 else host
 
 
 DEVICE_COOKIE = "ambrosia_device"
+
+
+def _device_key() -> str:
+    return hmac.new(get_settings().jwt_secret.encode(), b"ambrosia-device-v1", hashlib.sha256).hexdigest()
 
 
 def remember_device(response: Response, user: User) -> None:
@@ -164,7 +178,7 @@ def remember_device(response: Response, user: User) -> None:
     s = get_settings()
     now = datetime.now(UTC)
     token = jwt.encode({"typ": "device", "sub": user.id, "iat": now, "exp": now + timedelta(days=180)},
-                       s.jwt_secret, ALGO)
+                       _device_key(), ALGO)
     response.set_cookie(DEVICE_COOKIE, token, max_age=180 * 86400, httponly=True, secure=s.secure_cookies,
                         samesite="lax", path="/api/auth")
 
@@ -174,7 +188,7 @@ def trusted_device(request: Request, user: User | None) -> bool:
     if not raw or user is None:
         return False
     try:
-        claims = jwt.decode(raw, get_settings().jwt_secret, algorithms=[ALGO])
+        claims = jwt.decode(raw, _device_key(), algorithms=[ALGO])
     except jwt.PyJWTError:
         return False
     return claims.get("typ") == "device" and claims.get("sub") == user.id

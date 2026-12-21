@@ -161,3 +161,42 @@ def test_ipv6_clients_share_a_slash64():
     b = client_ip(SimpleNamespace(client=SimpleNamespace(host="2001:db8:1:2:ffff::b")))
     assert a == b == "2001:db8:1:2::/64"
     assert client_ip(SimpleNamespace(client=SimpleNamespace(host="203.0.113.9"))) == "203.0.113.9"
+
+
+def test_device_token_is_not_a_session(client):
+    r = client.post("/api/auth/signup", json={"email": "d@example.org", "password": "long-enough-pw"})
+    device = r.cookies.get("ambrosia_device") or next(c.value for c in client.cookies.jar if c.name == "ambrosia_device")
+    client.cookies.clear()
+    client.cookies.set("ambrosia_session", device)
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_untyped_legacy_token_rejected(client):
+    import jwt as pyjwt
+
+    from app.config import get_settings
+    user = signup(client)
+    client.cookies.clear()
+    client.cookies.set("ambrosia_session", pyjwt.encode({"sub": user["id"]}, get_settings().jwt_secret, "HS256"))
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_ipv4_mapped_addresses_stay_distinct():
+    from types import SimpleNamespace
+
+    from app.security import client_ip
+    a = client_ip(SimpleNamespace(client=SimpleNamespace(host="::ffff:203.0.113.9")))
+    b = client_ip(SimpleNamespace(client=SimpleNamespace(host="::ffff:198.51.100.1")))
+    assert a == "203.0.113.9" and b == "198.51.100.1"
+
+
+def test_acquire_sweeps_expired_keys(monkeypatch):
+    from app import security
+    lim = security.SlidingLimiter(3, 60, max_keys=10)
+    t = [1000.0]
+    monkeypatch.setattr(security.time, "time", lambda: t[0])
+    for i in range(10):
+        lim.acquire(f"old{i}")
+    t[0] += 120
+    lim.acquire("new")
+    assert list(lim._hits) == ["new"]
