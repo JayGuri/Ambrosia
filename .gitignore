@@ -40,5 +40,20 @@ Thumbs.db
 
 # Misc
 .env
-_pycache_/
+
 mongo/__pycache__/
+# Revival additions
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.sqlite3
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.playwright-mcp/
+backend/.cache/
+backend/data/
+frontend/test-results/
+frontend/playwright-report/
