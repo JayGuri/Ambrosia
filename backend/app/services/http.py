@@ -1,0 +1,103 @@
+"""Shared outbound HTTP: timeouts, retries, a polite User-Agent and an optional disk cache.
+
+Every external call in the backend goes through `request_json` so the retry and
+error-mapping policy lives in exactly one place.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from app.errors import AnalysisError
+
+log = logging.getLogger(__name__)
+
+USER_AGENT = "AMBROSIA-flood-intelligence/2.0 (+https://github.com/JayGuri/HackX)"
+_client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), headers={"User-Agent": USER_AGENT},
+                       follow_redirects=True)
+
+
+class UpstreamError(AnalysisError):
+    def __init__(self, service: str, detail: str):
+        super().__init__("upstream_unavailable", f"{service} is unavailable right now ({detail}). Try again shortly.")
+        self.service = service
+
+
+class QuotaExhausted(UpstreamError):
+    """Upstream refused for quota reasons that retrying soon will not fix."""
+
+
+def _cache_path(cache_dir: Path, key: str) -> Path:
+    return cache_dir / f"{hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()}.json"
+
+
+def is_cached(method: str, url: str, cache_dir: Path, params: dict[str, Any] | None = None) -> bool:
+    key = json.dumps([method, url, params, None, None], sort_keys=True, default=str)
+    return _cache_path(cache_dir, key).exists()
+
+
+def request_json(
+    method: str,
+    url: str,
+    *,
+    service: str,
+    params: dict[str, Any] | None = None,
+    json_body: Any = None,
+    data: Any = None,
+    cache_dir: Path | None = None,
+    retries: int = 3,
+    timeout: float | None = None,
+) -> Any:
+    """Return decoded JSON, retrying 429/5xx/network errors with exponential backoff.
+
+    Raises UpstreamError (code `upstream_unavailable`) when the service cannot answer.
+    """
+    key = json.dumps([method, url, params, json_body, data], sort_keys=True, default=str)
+    if cache_dir is not None:
+        path = _cache_path(cache_dir, key)
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+
+    last = "no response"
+    for attempt in range(retries + 1):
+        try:
+            resp = _client.request(method, url, params=params, json=json_body, data=data,
+                                   timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
+        except httpx.HTTPError as exc:
+            last = type(exc).__name__
+        else:
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last = f"HTTP {resp.status_code}"
+                if resp.status_code == 429 and "daily" in resp.text[:400].lower():
+                    raise QuotaExhausted(service, "daily quota exhausted")
+                if attempt < retries:
+                    wait = float(resp.headers.get("Retry-After") or 0)
+                    time.sleep(max(wait, 1.5 * 2 ** attempt))
+                    continue
+                break
+            if resp.status_code >= 400:
+                raise UpstreamError(service, f"HTTP {resp.status_code}: {resp.text[:160]}")
+            payload = resp.json()
+            if cache_dir is not None:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                _cache_path(cache_dir, key).write_text(json.dumps(payload), encoding="utf-8")
+            return payload
+        if attempt < retries:
+            time.sleep(1.5 * 2 ** attempt)
+    log.warning("upstream %s failed after %d attempts: %s", service, retries + 1, last)
+    raise UpstreamError(service, last)
+
+
+def get_json(url: str, *, service: str, params: dict[str, Any] | None = None, **kw: Any) -> Any:
+    return request_json("GET", url, service=service, params=params, **kw)
+
+
+def post_json(url: str, *, service: str, json_body: Any = None, **kw: Any) -> Any:
+    return request_json("POST", url, service=service, json_body=json_body, **kw)

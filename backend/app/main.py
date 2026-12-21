@@ -1,0 +1,109 @@
+"""AMBROSIA API — application factory, middleware and (in production) the built SPA."""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from app import jobs
+from app.config import BACKEND_DIR, get_settings
+from app.db import engine
+from app.errors import error_body, install_error_handlers
+from app.routers import analyses, auth, billing, forecast, places
+
+VERSION = "2.0.0"
+MAX_BODY = 1_000_000
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("ambrosia")
+
+
+def run_migrations() -> None:
+    from alembic.config import Config
+
+    from alembic import command
+
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
+    command.upgrade(cfg, "head")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    if get_settings().env != "test":
+        run_migrations()
+        jobs.recover_interrupted()
+    yield
+    jobs.shutdown()
+
+
+def create_app() -> FastAPI:
+    s = get_settings()
+    app = FastAPI(title="AMBROSIA API", version=VERSION, lifespan=lifespan,
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    install_error_handlers(app)
+    app.add_middleware(CORSMiddleware, allow_origins=[s.frontend_url.rstrip("/")], allow_credentials=True,
+                       allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        if int(request.headers.get("content-length") or 0) > MAX_BODY:
+            return JSONResponse(error_body("payload_too_large", "Request body is too large."), status_code=413)
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        ms = (time.perf_counter() - t0) * 1000
+        response.headers["X-Request-ID"] = rid
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["X-Frame-Options"] = "DENY"
+        if s.env == "prod":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if request.url.path.startswith("/api") and request.url.path != "/api/health":
+            log.info("%s %s %s %.0fms rid=%s", request.method, request.url.path, response.status_code, ms, rid)
+        return response
+
+    @app.get("/api/health", tags=["meta"])
+    def health() -> dict:
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            db_ok = True
+        except Exception:  # noqa: BLE001 — health must never raise
+            db_ok = False
+        return {"status": "ok" if db_ok else "degraded", "version": VERSION, "checks": {"db": db_ok}}
+
+    for r in (auth.router, places.router, analyses.router, forecast.router, billing.router):
+        app.include_router(r, prefix="/api")
+
+    if s.static_dir and Path(s.static_dir, "index.html").exists():
+        _mount_spa(app, Path(s.static_dir))
+    return app
+
+
+def _mount_spa(app: FastAPI, root: Path) -> None:
+    """Serve the built frontend; unknown non-API paths fall back to index.html (client routing)."""
+    app.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+    index = root / "index.html"
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path.startswith("api/"):
+            return JSONResponse(error_body("not_found", "No such endpoint."), status_code=404)
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and root.resolve() in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+app = create_app()

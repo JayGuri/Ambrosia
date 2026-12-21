@@ -1,0 +1,71 @@
+from tests.conftest import signup
+
+
+def test_health(client):
+    r = client.get("/api/health")
+    assert r.status_code == 200 and r.json()["checks"]["db"] is True
+
+
+def test_signup_me_logout_cycle(client):
+    user = signup(client)
+    assert user["plan"] == "free" and user["usage"] == {"analyses_today": 0, "daily_limit": 10}
+    assert client.get("/api/auth/me").json()["user"]["email"] == "ana@example.org"
+    assert client.post("/api/auth/logout").status_code == 204
+    r = client.get("/api/auth/me")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
+
+
+def test_session_cookie_flags(client):
+    r = client.post("/api/auth/signup", json={"email": "b@example.org", "password": "long-enough-pw"})
+    cookie = r.headers["set-cookie"].lower()
+    assert "ambrosia_session=" in cookie and "httponly" in cookie and "samesite=lax" in cookie
+
+
+def test_duplicate_email_conflict(client):
+    signup(client)
+    client.cookies.clear()
+    r = client.post("/api/auth/signup", json={"email": "ANA@example.org", "password": "another-pass-9"})
+    assert r.status_code == 409 and "email" in r.json()["error"]["details"]["fields"]
+
+
+def test_short_password_rejected_with_field_error(client):
+    r = client.post("/api/auth/signup", json={"email": "c@example.org", "password": "short"})
+    body = r.json()["error"]
+    assert r.status_code == 422 and body["code"] == "validation_error" and "password" in body["details"]["fields"]
+
+
+def test_login_wrong_password_and_lockout(client):
+    signup(client)
+    client.cookies.clear()
+    for _ in range(10):
+        r = client.post("/api/auth/login", json={"email": "ana@example.org", "password": "wrong-password"})
+        assert r.status_code == 401 and r.json()["error"]["code"] == "invalid_credentials"
+    r = client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+
+
+def test_login_success_resets_and_sets_cookie(client):
+    signup(client)
+    client.cookies.clear()
+    r = client.post("/api/auth/login", json={"email": "Ana@Example.org", "password": "correct-horse-1"})
+    assert r.status_code == 200 and "ambrosia_session" in r.headers["set-cookie"]
+
+
+def test_forged_token_rejected(client):
+    client.cookies.set("ambrosia_session", "a.eyJzdWIiOiJ4In0.b")
+    assert client.get("/api/auth/me").status_code == 401
+
+
+def test_profile_update(authed):
+    r = authed.patch("/api/auth/me", json={"name": "  Ana Lima "})
+    assert r.json()["user"]["name"] == "Ana Lima"
+
+
+def test_google_disabled(client):
+    assert client.get("/api/auth/providers").json() == {"google": False}
+    assert client.get("/api/auth/google/start", follow_redirects=False).status_code == 503
+
+
+def test_google_callback_rejects_bad_state(client):
+    r = client.get("/api/auth/google/callback?code=x&state=y", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login?error=oauth_failed"

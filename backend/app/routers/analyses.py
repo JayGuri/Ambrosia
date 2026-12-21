@@ -1,0 +1,111 @@
+"""/api/analyses — create, poll, list, delete analyses and download their files."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Body, Depends, Query, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import (
+    jobs,
+    runners,  # noqa: F401 — registers analysis runners
+)
+from app.db import get_db
+from app.errors import ApiError
+from app.models import Analysis, AnalysisFile, User
+from app.schemas import KIND_TITLES, AnalysisIn
+from app.security import analyses_today, current_user, daily_limit
+
+router = APIRouter(prefix="/analyses", tags=["analyses"])
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() + "Z" if dt else None
+
+
+def summary(a: Analysis) -> dict:
+    return {"id": a.id, "kind": a.kind, "status": a.status, "title": a.title,
+            "place": {"name": a.place_name, "lat": a.lat, "lon": a.lon, "bbox": a.bbox},
+            "headline": a.headline, "level": a.level, "created_at": _iso(a.created_at), "finished_at": _iso(a.finished_at)}
+
+
+def detail(a: Analysis) -> dict:
+    return {**summary(a), "params": a.params, "stage": a.stage, "progress": a.progress, "result": a.result,
+            "error": {"code": a.error_code, "message": a.error_message} if a.status == "failed" else None}
+
+
+def owned(db: Session, user: User, analysis_id: str) -> Analysis:
+    a = db.get(Analysis, analysis_id)
+    if a is None or a.user_id != user.id:
+        raise ApiError(404, "not_found", "Analysis not found.")
+    return a
+
+
+@router.post("", status_code=202)
+def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    limit = daily_limit(user)
+    if analyses_today(db, user) >= limit:
+        raise ApiError(429, "quota_exceeded",
+                       f"You've used all {limit} analyses on the {user.plan} plan today. Upgrade or try again tomorrow.")
+    p = req.params
+    if req.kind == "forecast":
+        lat, lon, bbox = p.place.lat, p.place.lon, None
+    else:
+        (lat, lon), bbox = p.place.center, p.place.bbox
+    a = Analysis(user_id=user.id, kind=req.kind, title=f"{KIND_TITLES[req.kind]} · {p.place.name.split(',')[0]}"[:200],
+                 place_name=p.place.name, lat=lat, lon=lon, bbox=bbox, params=p.model_dump(mode="json"),
+                 stage="Queued")
+    db.add(a)
+    db.commit()
+    jobs.submit(a.id)
+    db.refresh(a)
+    return {"analysis": detail(a)}
+
+
+@router.get("")
+def list_analyses(
+    kind: Literal["detection", "forecast", "risk", "lifeline"] | None = None,
+    status: Literal["queued", "running", "succeeded", "failed"] | None = None,
+    limit: int = Query(20, ge=1, le=50),
+    before: datetime | None = None,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    q = select(Analysis).where(Analysis.user_id == user.id)
+    if kind:
+        q = q.where(Analysis.kind == kind)
+    if status:
+        q = q.where(Analysis.status == status)
+    if before:
+        if before.tzinfo:
+            before = before.astimezone(UTC).replace(tzinfo=None)
+        q = q.where(Analysis.created_at < before)
+    rows = db.scalars(q.order_by(Analysis.created_at.desc()).limit(limit + 1)).all()
+    items = rows[:limit]
+    return {"items": [summary(a) for a in items],
+            "next_before": _iso(items[-1].created_at) if len(rows) > limit else None}
+
+
+@router.get("/{analysis_id}")
+def get_one(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    return {"analysis": detail(owned(db, user, analysis_id))}
+
+
+@router.delete("/{analysis_id}", status_code=204)
+def delete(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    db.delete(owned(db, user, analysis_id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/{analysis_id}/files/{name}")
+def get_file(analysis_id: str, name: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    owned(db, user, analysis_id)
+    f = db.scalar(select(AnalysisFile).where(AnalysisFile.analysis_id == analysis_id, AnalysisFile.name == name))
+    if f is None:
+        raise ApiError(404, "not_found", "File not found.")
+    return Response(f.data, media_type=f.content_type,
+                    headers={"Cache-Control": "private, max-age=86400", "Content-Disposition": f'inline; filename="{name}"'})

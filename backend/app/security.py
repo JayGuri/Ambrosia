@@ -1,0 +1,142 @@
+"""Passwords, session tokens (JWT in an httpOnly cookie), the current-user dependency,
+login throttling and plan quotas."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
+
+import bcrypt
+import jwt
+from fastapi import Depends, Request, Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.config import PLAN_LIMITS, get_settings
+from app.db import get_db
+from app.errors import ApiError
+from app.models import Analysis, User
+
+COOKIE = "ambrosia_session"
+ALGO = "HS256"
+
+
+# ── passwords ──
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt(rounds=12)).decode()
+
+
+def verify_password(password: str, hashed: str | None) -> bool:
+    if not hashed:
+        return False
+    try:
+        return bcrypt.checkpw(password.encode()[:72], hashed.encode())
+    except ValueError:
+        return False
+
+
+_DUMMY_HASH = hash_password("timing-equaliser-not-a-real-password")
+
+
+def burn_time() -> None:
+    """Spend a bcrypt check so 'unknown email' and 'wrong password' take equally long."""
+    verify_password("x", _DUMMY_HASH)
+
+
+# ── sessions ──
+def issue_session(response: Response, user: User) -> None:
+    s = get_settings()
+    now = datetime.now(UTC)
+    token = jwt.encode({"sub": user.id, "iat": now, "exp": now + timedelta(days=s.session_days)}, s.jwt_secret, ALGO)
+    response.set_cookie(COOKIE, token, max_age=s.session_days * 86400, httponly=True, secure=s.secure_cookies,
+                        samesite="lax", path="/")
+
+
+def clear_session(response: Response) -> None:
+    response.delete_cookie(COOKIE, path="/", secure=get_settings().secure_cookies, httponly=True, samesite="lax")
+
+
+def _unauthorized() -> ApiError:
+    return ApiError(401, "unauthorized", "Please sign in to continue.")
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    token = request.cookies.get(COOKIE)
+    if not token:
+        raise _unauthorized()
+    try:
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO])
+    except jwt.PyJWTError:
+        raise _unauthorized() from None
+    user = db.get(User, payload.get("sub"))
+    if user is None:
+        raise _unauthorized()
+    return user
+
+
+# ── login throttling ──
+class SlidingLimiter:
+    """Per-key failure counter over a sliding window.
+
+    ponytail: in-process memory — correct for a single API process; move to Redis if scaled out.
+    """
+
+    def __init__(self, limit: int, window_s: int):
+        self.limit, self.window = limit, window_s
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def _trim(self, key: str, now: float) -> deque[float]:
+        q = self._hits[key]
+        while q and now - q[0] > self.window:
+            q.popleft()
+        return q
+
+    def retry_after(self, key: str) -> int:
+        with self._lock:
+            now = time.time()
+            q = self._trim(key, now)
+            return int(self.window - (now - q[0])) + 1 if len(q) >= self.limit else 0
+
+    def hit(self, key: str) -> None:
+        with self._lock:
+            self._trim(key, time.time()).append(time.time())
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
+
+login_limiter = SlidingLimiter(get_settings().login_max_failures, get_settings().login_window_s)
+
+
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+# ── quotas ──
+def analyses_today(db: Session, user: User) -> int:
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).replace(tzinfo=None)
+    return db.scalar(select(func.count()).select_from(Analysis)
+                     .where(Analysis.user_id == user.id, Analysis.created_at >= start)) or 0
+
+
+def effective_plan(user: User) -> str:
+    """Paid plans last until plan_expires_at; afterwards the user is back on free."""
+    if user.plan != "free" and user.plan_expires_at and user.plan_expires_at < datetime.now(UTC).replace(tzinfo=None):
+        return "free"
+    return user.plan
+
+
+def daily_limit(user: User) -> int:
+    return PLAN_LIMITS.get(effective_plan(user), PLAN_LIMITS["free"])
+
+
+def user_dict(db: Session, user: User) -> dict:
+    expires = user.plan_expires_at.isoformat() + "Z" if user.plan_expires_at and effective_plan(user) != "free" else None
+    return {"id": user.id, "email": user.email, "name": user.name, "plan": effective_plan(user),
+            "plan_expires_at": expires, "auth_provider": user.auth_provider,
+            "created_at": user.created_at.isoformat() + "Z",
+            "usage": {"analyses_today": analyses_today(db, user), "daily_limit": daily_limit(user)}}

@@ -1,0 +1,148 @@
+"""Request schemas for analyses (ARCHITECTURE.md §4). Validation errors surface as 422 with per-field messages."""
+
+from __future__ import annotations
+
+import math
+from datetime import date, timedelta
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+SENTINEL1_START = date(2015, 1, 1)
+LIMITS_KM2 = {"detection": 25_000, "risk": 400_000, "lifeline": 3_600}
+
+
+def bbox_area_km2(b: list[float]) -> float:
+    w, s, e, n = b
+    return abs(e - w) * 111.32 * abs(n - s) * 111.32 * math.cos(math.radians((s + n) / 2))
+
+
+class BBoxPlace(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    bbox: list[float] = Field(min_length=4, max_length=4)
+    osm_type: str | None = None
+    osm_id: int | None = None
+
+    @field_validator("bbox")
+    @classmethod
+    def _valid(cls, b: list[float]) -> list[float]:
+        w, s, e, n = b
+        if not (-180 <= w < e <= 180 and -90 <= s < n <= 90):
+            raise ValueError("Bounding box must be [west, south, east, north] with west < east and south < north.")
+        if bbox_area_km2(b) < 1:
+            raise ValueError("Area is too small — pick a town, district or region.")
+        return [round(v, 6) for v in b]
+
+    @property
+    def center(self) -> tuple[float, float]:
+        w, s, e, n = self.bbox
+        return (s + n) / 2, (w + e) / 2
+
+
+class PointPlace(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    lat: float = Field(ge=-85, le=85)
+    lon: float = Field(ge=-180, le=180)
+
+
+class Window(BaseModel):
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def _order(self) -> Window:
+        days = (self.end - self.start).days + 1
+        if days < 6 or days > 60:
+            raise ValueError("Each date window must span 6–60 days.")
+        return self
+
+
+def _limit(kind: str, place: BBoxPlace) -> None:
+    area = bbox_area_km2(place.bbox)
+    if area > LIMITS_KM2[kind]:
+        raise ValueError(f"Area is {area:,.0f} km²; {kind} supports up to {LIMITS_KM2[kind]:,} km². "
+                         "Choose a smaller region (a district rather than a state).")
+
+
+class DetectionParams(BaseModel):
+    place: BBoxPlace
+    pre: Window
+    post: Window
+
+    @model_validator(mode="after")
+    def _rules(self) -> DetectionParams:
+        _limit("detection", self.place)
+        if self.pre.end >= self.post.start:
+            raise ValueError("The 'before' window must end before the 'after' window starts.")
+        if self.pre.start < SENTINEL1_START:
+            raise ValueError("Sentinel-1 data starts in 2015 — choose later dates.")
+        if self.post.end > date.today() + timedelta(days=1):
+            raise ValueError("The 'after' window cannot be in the future.")
+        return self
+
+
+class ForecastParams(BaseModel):
+    place: PointPlace
+
+
+class RiskParams(BaseModel):
+    place: BBoxPlace
+
+    @model_validator(mode="after")
+    def _rules(self) -> RiskParams:
+        _limit("risk", self.place)
+        return self
+
+
+class FloodFromDetection(BaseModel):
+    source: Literal["detection"]
+    analysis_id: str = Field(min_length=36, max_length=36)
+
+
+class FloodCircle(BaseModel):
+    source: Literal["circle"]
+    lat: float = Field(ge=-85, le=85)
+    lon: float = Field(ge=-180, le=180)
+    radius_m: float = Field(ge=100, le=20_000)
+
+
+FacilityType = Literal["hospital", "clinic", "school", "fire_station", "police", "shelter"]
+
+
+class LifelineParams(BaseModel):
+    place: BBoxPlace
+    flood: Annotated[FloodFromDetection | FloodCircle, Field(discriminator="source")]
+    hub: PointPlace | None = None
+    facility_types: list[FacilityType] = Field(default_factory=lambda: ["hospital", "clinic"], min_length=1)
+
+    @model_validator(mode="after")
+    def _rules(self) -> LifelineParams:
+        _limit("lifeline", self.place)
+        self.facility_types = sorted(set(self.facility_types))
+        return self
+
+
+class DetectionIn(BaseModel):
+    kind: Literal["detection"]
+    params: DetectionParams
+
+
+class ForecastIn(BaseModel):
+    kind: Literal["forecast"]
+    params: ForecastParams
+
+
+class RiskIn(BaseModel):
+    kind: Literal["risk"]
+    params: RiskParams
+
+
+class LifelineIn(BaseModel):
+    kind: Literal["lifeline"]
+    params: LifelineParams
+
+
+AnalysisIn = Annotated[DetectionIn | ForecastIn | RiskIn | LifelineIn, Field(discriminator="kind")]
+
+KIND_TITLES = {"detection": "Flood detection", "forecast": "7-day flood forecast",
+               "risk": "District risk", "lifeline": "Lifeline access"}

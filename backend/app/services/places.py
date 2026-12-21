@@ -1,0 +1,91 @@
+"""Geocoding through OpenStreetMap Nominatim — throttled to its 1 request/second policy and cached."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+
+from pyproj import Geod
+from shapely.geometry import mapping, shape
+
+from app.config import get_settings
+from app.services.http import get_json
+
+NOMINATIM = "https://nominatim.openstreetmap.org"
+MAX_VERTICES = 2000
+_geod = Geod(ellps="WGS84")
+_lock = threading.Lock()
+_last_call = 0.0
+
+
+def _throttled_get(path: str, params: dict[str, Any]) -> Any:
+    global _last_call
+    cache = get_settings().http_cache / "nominatim"
+    with _lock:  # ponytail: process-wide 1 req/s; fine for one API process
+        wait = 1.05 - (time.time() - _last_call)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            return get_json(f"{NOMINATIM}{path}", service="OpenStreetMap geocoder", params=params,
+                            cache_dir=cache, retries=2, timeout=20)
+        finally:
+            _last_call = time.time()
+
+
+def _count_vertices(geom: Any) -> int:
+    if hasattr(geom, "geoms"):
+        return sum(_count_vertices(g) for g in geom.geoms)
+    if geom.geom_type == "Polygon":
+        return len(geom.exterior.coords) + sum(len(i.coords) for i in geom.interiors)
+    return len(getattr(geom, "coords", []))
+
+
+def simplify_boundary(geojson: dict | None) -> tuple[dict | None, float | None]:
+    """Return (simplified GeoJSON geometry ≤ MAX_VERTICES, geodesic area km²) for polygonal input."""
+    if not geojson or geojson.get("type") not in ("Polygon", "MultiPolygon"):
+        return None, None
+    geom = shape(geojson)
+    if not geom.is_valid:
+        geom = geom.buffer(0)
+    area_km2 = abs(_geod.geometry_area_perimeter(geom)[0]) / 1e6
+    tol = 0.0005
+    while _count_vertices(geom) > MAX_VERTICES and tol < 0.5:
+        geom = geom.simplify(tol, preserve_topology=True)
+        tol *= 2
+    return mapping(geom), round(area_km2, 1)
+
+
+def to_place(item: dict[str, Any]) -> dict[str, Any]:
+    s, n, w, e = (float(v) for v in item["boundingbox"])
+    boundary, area = simplify_boundary(item.get("geojson"))
+    display = item.get("display_name", "")
+    return {
+        "name": item.get("name") or display.split(",")[0],
+        "display_name": display,
+        "lat": float(item["lat"]),
+        "lon": float(item["lon"]),
+        "bbox": [w, s, e, n],
+        "kind": item.get("addresstype") or item.get("type") or "place",
+        "osm_type": item.get("osm_type"),
+        "osm_id": int(item["osm_id"]) if item.get("osm_id") is not None else None,
+        "area_km2": area,
+        "boundary": boundary,
+    }
+
+
+def search(q: str, limit: int = 6) -> list[dict[str, Any]]:
+    items = _throttled_get("/search", {"q": q, "format": "jsonv2", "limit": limit, "polygon_geojson": 1,
+                                       "polygon_threshold": 0.0005, "addressdetails": 0})
+    # Areas with real boundaries first — they are what analyses need.
+    items.sort(key=lambda i: (i.get("geojson", {}).get("type") not in ("Polygon", "MultiPolygon"),
+                              -float(i.get("importance") or 0)))
+    return [to_place(i) for i in items]
+
+
+def reverse(lat: float, lon: float) -> dict[str, Any] | None:
+    item = _throttled_get("/reverse", {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 10,
+                                        "polygon_geojson": 1, "polygon_threshold": 0.0005})
+    if not item or "error" in item:
+        return None
+    return to_place(item)

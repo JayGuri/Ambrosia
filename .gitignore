@@ -57,3 +57,6 @@ backend/.cache/
 backend/data/
 frontend/test-results/
 frontend/playwright-report/
+
+.claude/
+backend/ml/data/*.log

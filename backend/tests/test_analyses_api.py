@@ -1,0 +1,118 @@
+from datetime import date, timedelta
+
+import pytest
+
+from app import jobs
+from app.errors import AnalysisError
+from tests.conftest import signup
+
+BBOX = [68.0, 27.4, 68.4, 27.7]
+
+
+def detection_payload(**over):
+    p = {"place": {"name": "Larkana, Pakistan", "bbox": BBOX},
+         "pre": {"start": "2022-06-01", "end": "2022-06-30"}, "post": {"start": "2022-08-25", "end": "2022-09-10"}}
+    p.update(over)
+    return {"kind": "detection", "params": p}
+
+
+@pytest.fixture
+def fake_runner(monkeypatch):
+    calls = []
+
+    def run(ctx, params):
+        ctx.report("Working", 0.5)
+        calls.append(params)
+        return jobs.JobOutput(result={"ok": True}, headline="12 km² flooded", level="moderate",
+                              files={"overlay.png": (b"\x89PNG fake", "image/png")})
+
+    monkeypatch.setitem(jobs.RUNNERS, "detection", run)
+    return calls
+
+
+def test_create_runs_and_persists_result(authed, fake_runner):
+    r = authed.post("/api/analyses", json=detection_payload())
+    assert r.status_code == 202
+    a = r.json()["analysis"]
+    assert a["status"] == "succeeded" and a["level"] == "moderate" and a["result"] == {"ok": True}
+    assert a["title"] == "Flood detection · Larkana" and a["place"]["bbox"] == BBOX
+    f = authed.get(f"/api/analyses/{a['id']}/files/overlay.png")
+    assert f.status_code == 200 and f.headers["content-type"] == "image/png"
+    assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == 1
+
+
+def test_runner_error_marks_failed_with_code(authed, monkeypatch):
+    def boom(ctx, params):
+        raise AnalysisError("no_scenes", "No Sentinel-1 scenes in the 'before' window.")
+    monkeypatch.setitem(jobs.RUNNERS, "detection", boom)
+    a = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]
+    assert a["status"] == "failed" and a["error"] == {"code": "no_scenes",
+                                                       "message": "No Sentinel-1 scenes in the 'before' window."}
+
+
+def test_unexpected_exception_is_contained(authed, monkeypatch):
+    monkeypatch.setitem(jobs.RUNNERS, "detection", lambda ctx, p: 1 / 0)
+    a = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]
+    assert a["status"] == "failed" and a["error"]["code"] == "internal"
+    assert "ZeroDivision" not in a["error"]["message"]
+
+
+def test_other_users_analysis_is_404(client, fake_runner):
+    signup(client, "one@example.org")
+    aid = client.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+    client.cookies.clear()
+    signup(client, "two@example.org")
+    assert client.get(f"/api/analyses/{aid}").status_code == 404
+    assert client.get(f"/api/analyses/{aid}/files/overlay.png").status_code == 404
+    assert client.delete(f"/api/analyses/{aid}").status_code == 404
+    assert client.get("/api/analyses").json()["items"] == []
+
+
+def test_requires_auth(client):
+    assert client.post("/api/analyses", json=detection_payload()).status_code == 401
+
+
+@pytest.mark.parametrize("over,field", [
+    ({"pre": {"start": "2022-06-01", "end": "2022-06-03"}}, "params.pre"),
+    ({"post": {"start": "2022-06-10", "end": "2022-06-30"}}, "params"),
+    ({"place": {"name": "Asia", "bbox": [60, 0, 120, 50]}}, "params"),
+    ({"place": {"name": "Point", "bbox": [68.0, 27.0, 68.0001, 27.0001]}}, "params.place.bbox"),
+    ({"pre": {"start": "2013-01-01", "end": "2013-01-20"}}, "params"),
+])
+def test_invalid_detection_params(authed, fake_runner, over, field):
+    r = authed.post("/api/analyses", json=detection_payload(**over))
+    assert r.status_code == 422
+    assert any(k.startswith(field) for k in r.json()["error"]["details"]["fields"]), r.json()
+    assert fake_runner == []
+
+
+def test_future_window_rejected(authed, fake_runner):
+    start = date.today() + timedelta(days=5)
+    r = authed.post("/api/analyses", json=detection_payload(post={"start": str(start), "end": str(start + timedelta(days=10))}))
+    assert r.status_code == 422
+
+
+def test_quota(authed, fake_runner):
+    for _ in range(10):
+        assert authed.post("/api/analyses", json=detection_payload()).status_code == 202
+    r = authed.post("/api/analyses", json=detection_payload())
+    assert r.status_code == 429 and r.json()["error"]["code"] == "quota_exceeded"
+
+
+def test_list_pagination_and_delete_cascade(authed, fake_runner):
+    ids = [authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"] for _ in range(3)]
+    page = authed.get("/api/analyses?limit=2").json()
+    assert len(page["items"]) == 2 and page["next_before"]
+    rest = authed.get(f"/api/analyses?limit=2&before={page['next_before']}").json()
+    assert len(rest["items"]) == 1 and rest["next_before"] is None
+    assert {i["id"] for i in page["items"] + rest["items"]} == set(ids)
+    assert authed.delete(f"/api/analyses/{ids[0]}").status_code == 204
+    assert authed.get(f"/api/analyses/{ids[0]}/files/overlay.png").status_code == 404
+    assert len(authed.get("/api/analyses?kind=detection").json()["items"]) == 2
+
+
+def test_lifeline_flood_source_validation(authed):
+    r = authed.post("/api/analyses", json={"kind": "lifeline", "params": {
+        "place": {"name": "Navi Mumbai", "bbox": [72.95, 18.98, 73.1, 19.12]},
+        "flood": {"source": "circle", "lat": 19.03, "lon": 73.02, "radius_m": 50}}})
+    assert r.status_code == 422 and any("radius_m" in k for k in r.json()["error"]["details"]["fields"])
