@@ -3,20 +3,28 @@ import { auth } from '../api/endpoints'
 import { onUnauthorized } from '../api/client'
 import { toast } from './toast'
 
-/** status: 'loading' | 'authed' | 'anon'. The cookie is the only credential; we never decode tokens. */
+const HINT = 'ambrosia_hint' // non-secret flag: 'a session probably exists'. Avoids a 401 for first-time visitors.
+const hint = (on) => { try { on ? localStorage.setItem(HINT, '1') : localStorage.removeItem(HINT) } catch { /* private mode */ } }
+export const hasHint = () => { try { return !!localStorage.getItem(HINT) } catch { return false } }
+
+/** status: 'idle' (not asked yet) | 'loading' | 'authed' | 'anon'. The cookie is the only credential; we never decode tokens. */
 export const useSession = create((set, get) => ({
-  status: 'loading',
+  status: 'idle',
   user: null,
   async load() {
+    if (get().status === 'loading') return
+    set({ status: 'loading' })
     try {
       const { user } = await auth.me()
+      hint(true)
       set({ user, status: 'authed' })
     } catch {
+      hint(false)
       set({ user: null, status: 'anon' })
     }
   },
-  setUser: (user) => set({ user, status: 'authed' }),
-  clear: () => set({ user: null, status: 'anon' }),
+  setUser: (user) => { hint(true); set({ user, status: 'authed' }) },
+  clear: () => { hint(false); set({ user: null, status: 'anon' }) },
   /** Resolves true when signed out. Only 401 counts as already signed out; any other failure keeps the session. */
   async logout() {
     try { await auth.logout() } catch (e) {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Route, Routes, Outlet } from 'react-router-dom'
-import { useSession } from './session'
+import { useSession, hasHint } from './session'
 import { RequireAuth } from './Guard'
 import { AppNav } from './AppNav'
 import { Toaster, LinkButton, Spinner } from '../components/ui'
@@ -56,7 +56,7 @@ export function AppRoutes() {
 
 export default function App() {
   const load = useSession((s) => s.load)
-  useEffect(() => { load() }, [load])
+  useEffect(() => { if (hasHint() || window.location.pathname.startsWith('/app')) load() }, [load])
   return (
     <BrowserRouter>
       <a href="#main" className="skip">Skip to content</a>
