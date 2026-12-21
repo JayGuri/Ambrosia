@@ -3,6 +3,7 @@ login throttling and plan quotas."""
 
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
@@ -103,6 +104,25 @@ class SlidingLimiter:
             q = self._trim(key, now)
             return int(self.window - (now - q[0])) + 1 if q and len(q) >= self.limit else 0
 
+    def acquire(self, key: str) -> int:
+        """Atomically reserve one attempt. Returns 0 when reserved, else seconds until a slot frees."""
+        with self._lock:
+            now = time.time()
+            q = self._trim(key, now)
+            if q and len(q) >= self.limit:
+                return int(self.window - (now - q[0])) + 1
+            self._hits[key].append(now)
+            return 0
+
+    def release(self, key: str) -> None:
+        """Give back the most recent reservation (the attempt succeeded)."""
+        with self._lock:
+            q = self._hits.get(key)
+            if q:
+                q.pop()
+                if not q:
+                    del self._hits[key]
+
     def hit(self, key: str) -> None:
         with self._lock:
             now = time.time()
@@ -126,7 +146,38 @@ account_limiter = SlidingLimiter(_s.login_max_failures * 10, _s.login_window_s)
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """Client address; IPv6 collapses to its /64, since one subscriber typically owns a whole /64."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    return str(ipaddress.ip_network(f"{addr}/64", strict=False)) if addr.version == 6 else host
+
+
+DEVICE_COOKIE = "ambrosia_device"
+
+
+def remember_device(response: Response, user: User) -> None:
+    """Signed marker that this browser has signed in to the account before; exempts it from the account-wide
+    failure ceiling so an attacker flooding bad passwords can't lock the owner out of their usual devices."""
+    s = get_settings()
+    now = datetime.now(UTC)
+    token = jwt.encode({"typ": "device", "sub": user.id, "iat": now, "exp": now + timedelta(days=180)},
+                       s.jwt_secret, ALGO)
+    response.set_cookie(DEVICE_COOKIE, token, max_age=180 * 86400, httponly=True, secure=s.secure_cookies,
+                        samesite="lax", path="/api/auth")
+
+
+def trusted_device(request: Request, user: User | None) -> bool:
+    raw = request.cookies.get(DEVICE_COOKIE)
+    if not raw or user is None:
+        return False
+    try:
+        claims = jwt.decode(raw, get_settings().jwt_secret, algorithms=[ALGO])
+    except jwt.PyJWTError:
+        return False
+    return claims.get("typ") == "device" and claims.get("sub") == user.id
 
 
 # ── quotas ──

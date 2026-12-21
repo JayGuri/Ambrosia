@@ -26,6 +26,8 @@ from app.security import (
     ip_limiter,
     issue_session,
     login_limiter,
+    remember_device,
+    trusted_device,
     user_dict,
     verify_password,
 )
@@ -78,28 +80,38 @@ def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)) ->
         raise ApiError(409, "conflict", "An account with this email already exists.",
                        {"fields": {"email": "Already registered — sign in instead."}}) from None
     issue_session(response, user)
+    remember_device(response, user)
     return {"user": user_dict(db, user)}
 
 
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
     email, ip = body.email.lower(), client_ip(request)
-    pair, acct = f"{email}|{ip}", f"email:{email}"
-    wait = ip_limiter.retry_after(ip) or login_limiter.retry_after(pair) or account_limiter.retry_after(acct)
-    if wait:
-        raise ApiError(429, "rate_limited", "Too many failed sign-in attempts. Try again later.",
-                       headers={"Retry-After": str(wait)})
-    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    pair = f"{email}|{ip}"
+    user = db.scalar(select(User).where(User.email == email))
+    slots = [(ip_limiter, ip), (login_limiter, pair)]
+    if not trusted_device(request, user):
+        slots.append((account_limiter, f"email:{email}"))
+    # Reserve the attempt in every limiter before checking the password, so parallel requests can't overshoot.
+    taken = []
+    for lim, key in slots:
+        if wait := lim.acquire(key):
+            for t_lim, t_key in taken:
+                t_lim.release(t_key)
+            raise ApiError(429, "rate_limited", "Too many failed sign-in attempts. Try again later.",
+                           headers={"Retry-After": str(wait)})
+        taken.append((lim, key))
     if user is None:
         burn_time()
     if user is None or not verify_password(body.password, user.password_hash):
-        for lim, key in ((ip_limiter, ip), (login_limiter, pair), (account_limiter, acct)):
-            lim.hit(key)
         if user is not None and user.password_hash is None:
             raise ApiError(401, "invalid_credentials", "This account uses Google sign-in.")
         raise ApiError(401, "invalid_credentials", "Email or password is incorrect.")
+    for lim, key in taken:
+        lim.release(key)
     login_limiter.reset(pair)
     issue_session(response, user)
+    remember_device(response, user)
     return {"user": user_dict(db, user)}
 
 
@@ -176,4 +188,5 @@ def google_callback(request: Request, code: str = "", state: str = "", db: Sessi
     resp = RedirectResponse("/app", status_code=302)
     resp.delete_cookie(STATE_COOKIE, path="/")
     issue_session(resp, user)
+    remember_device(resp, user)
     return resp

@@ -127,3 +127,37 @@ def test_limiter_reads_do_not_grow_memory():
     for i in range(100):
         assert lim.retry_after(f"k{i}") == 0
     assert lim._hits == {}
+
+
+def test_trusted_device_bypasses_account_ceiling_but_strangers_do_not(client):
+    from app.security import account_limiter
+
+    signup(client)  # this client now holds the device cookie
+    for _ in range(account_limiter.limit):
+        account_limiter.hit("email:ana@example.org")
+    # Owner's device still signs in despite an exhausted account-wide counter.
+    ok = client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"})
+    assert ok.status_code == 200
+    client.cookies.clear()
+    blocked = client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"})
+    assert blocked.status_code == 429
+
+
+def test_acquire_is_atomic_under_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.security import SlidingLimiter
+    lim = SlidingLimiter(5, 60)
+    with ThreadPoolExecutor(16) as pool:
+        results = list(pool.map(lambda _: lim.acquire("k"), range(200)))
+    assert results.count(0) == 5
+
+
+def test_ipv6_clients_share_a_slash64():
+    from types import SimpleNamespace
+
+    from app.security import client_ip
+    a = client_ip(SimpleNamespace(client=SimpleNamespace(host="2001:db8:1:2::a")))
+    b = client_ip(SimpleNamespace(client=SimpleNamespace(host="2001:db8:1:2:ffff::b")))
+    assert a == b == "2001:db8:1:2::/64"
+    assert client_ip(SimpleNamespace(client=SimpleNamespace(host="203.0.113.9"))) == "203.0.113.9"
