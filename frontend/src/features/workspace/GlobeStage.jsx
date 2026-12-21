@@ -88,8 +88,11 @@ export default function GlobeStage({ place, analysis, geo, vis, onError }) {
     const prop = (e, k) => e.properties?.[k]?.getValue?.()
 
     if (analysis.kind === 'detection') {
-      const layer = new Cesium.ImageryLayer(new Cesium.SingleTileImageryProvider({ url: analyses.fileUrl(analysis.id, r.overlay.file), rectangle: Cesium.Rectangle.fromDegrees(...r.overlay.bbox) }))
-      layer.__tag = 'overlay'; v.imageryLayers.add(layer); d.layers.push(layer)
+      Cesium.SingleTileImageryProvider.fromUrl(analyses.fileUrl(analysis.id, r.overlay.file), { rectangle: Cesium.Rectangle.fromDegrees(...r.overlay.bbox) }).then((p) => {
+        if (!live || !viewer.current) return
+        const layer = new Cesium.ImageryLayer(p)
+        layer.__tag = 'overlay'; v.imageryLayers.add(layer); d.layers.push(layer); applyVis()
+      }).catch(() => {})
       if (geo?.flood) addDs(geo.flood, { stroke: C('#4fb8ff'), fill: C('#4fb8ff', 0.35), strokeWidth: 2 }, 'polygons')
     }
     if (analysis.kind === 'risk' && geo?.districts) {

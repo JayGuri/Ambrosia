@@ -39,3 +39,5 @@ body {
 }
 .cesium-widget-credits { font-size: 10px !important; opacity: .6; }
 .cesium-widget-credits a { color: inherit !important; }
+.cesium-viewer-bottom { top: 6px !important; bottom: auto !important; left: auto !important; right: 8px !important; width: auto !important; }
+.cesium-credit-logoContainer img { height: 16px !important; width: auto !important; }

@@ -9,6 +9,7 @@ import ToolForm from './ToolForms'
 import ResultPanel from './ResultPanel'
 import { useJob } from './useJob'
 import { toast } from '../../app/toast'
+import Boundary from '../../components/Boundary'
 
 const GlobeStage = lazy(() => import('./GlobeStage'))
 const GEO_FILE = { detection: ['flood', 'flood.geojson'], risk: ['districts', 'districts.geojson'], lifeline: ['layers', 'lifeline.geojson'] }
@@ -70,9 +71,11 @@ export default function Workspace() {
       {globeError ? (
         <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe is unavailable" error={{ message: 'This browser could not start WebGL. You can still run analyses and read reports; the results panel works without the globe.' }} /></div>
       ) : (
+        <Boundary fallback={(e) => <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe stopped working" error={{ message: `The globe hit a problem (${e?.message || e?.name || 'unknown'}). Results are still available in the panel; reload to retry.` }} /></div>}>
         <Suspense fallback={<div className="grid h-full place-items-center text-mute" role="status"><span className="label">Loading globe…</span></div>}>
           <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} />
         </Suspense>
+        </Boundary>
       )}
       <aside aria-label="Analysis panel"
         className={`panel absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-lg md:inset-y-3 md:left-3 md:right-auto md:w-[400px] md:rounded-sm ${sheet ? 'max-h-[62dvh]' : 'max-h-[72px]'} md:max-h-none`}>

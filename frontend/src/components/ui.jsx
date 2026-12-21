@@ -112,10 +112,10 @@ export function Toaster() {
   )
 }
 
-export const Logo = ({ className }) => (
+export const Logo = ({ className, compact }) => (
   <Link to="/" className={cx('inline-flex items-center gap-2.5', className)} aria-label="Ambrosia home">
     <img src="/logo.png" alt="" width="26" height="26" className="h-[26px] w-[26px] object-contain" />
-    <span className="display text-xl tracking-[0.3em]">AMBROSIA</span>
+    <span className={cx('display text-xl tracking-[0.3em]', compact && 'hidden sm:inline')}>AMBROSIA</span>
   </Link>
 )
 
