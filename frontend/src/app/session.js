@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { auth } from '../api/endpoints'
 import { onUnauthorized } from '../api/client'
+import { toast } from './toast'
 
 /** status: 'loading' | 'authed' | 'anon'. The cookie is the only credential; we never decode tokens. */
 export const useSession = create((set, get) => ({
@@ -16,9 +17,13 @@ export const useSession = create((set, get) => ({
   },
   setUser: (user) => set({ user, status: 'authed' }),
   clear: () => set({ user: null, status: 'anon' }),
+  /** Resolves true when signed out. Only 401 counts as already signed out; any other failure keeps the session. */
   async logout() {
-    try { await auth.logout() } catch { /* cookie may already be gone */ }
+    try { await auth.logout() } catch (e) {
+      if (e?.status !== 401) { toast('Sign-out failed. Please retry.', 'error'); return false }
+    }
     get().clear()
+    return true
   },
 }))
 

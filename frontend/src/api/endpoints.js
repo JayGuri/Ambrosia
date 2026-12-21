@@ -1,4 +1,16 @@
-import { api } from './client'
+import { api, ApiError } from './client'
+
+const UUID = /^[0-9a-f-]{36}$/i
+const FILE = /^[A-Za-z0-9._-]+$/
+/** encodeURIComponent leaves '..' intact, so ids and file names are validated first. */
+const seg = (id) => {
+  if (!UUID.test(id)) throw new ApiError({ status: 404, code: 'not_found', message: 'We could not find that.' })
+  return encodeURIComponent(id)
+}
+const fileSeg = (n) => {
+  if (!FILE.test(n) || n.includes('..')) throw new ApiError({ status: 404, code: 'not_found', message: 'We could not find that file.' })
+  return encodeURIComponent(n)
+}
 
 export const auth = {
   me: () => api('/auth/me', { skip401: true }),
@@ -14,10 +26,10 @@ export const places = {
 export const analyses = {
   create: (kind, params) => api('/analyses', { method: 'POST', body: { kind, params } }),
   list: (q = {}) => api('/analyses', { query: q }),
-  get: (id, signal) => api(`/analyses/${id}`, { signal }),
-  remove: (id) => api(`/analyses/${id}`, { method: 'DELETE' }),
-  fileUrl: (id, name) => `/api/analyses/${id}/files/${name}`,
-  json: async (id, name) => (await api(`/analyses/${id}/files/${name}`, { raw: true })).json(),
+  get: (id, signal) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { signal })),
+  remove: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { method: 'DELETE' })),
+  fileUrl: (id, name) => `/api/analyses/${seg(id)}/files/${fileSeg(name)}`,
+  json: async (id, name) => (await api(`/analyses/${seg(id)}/files/${fileSeg(name)}`, { raw: true })).json(),
 }
 export const forecast = { model: () => api('/forecast/model') }
 export const billing = {

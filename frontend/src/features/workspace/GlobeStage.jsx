@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Cesium from 'cesium'
+import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { analyses } from '../../api/endpoints'
 import { LEVEL_HEX } from '../../lib/severity'
 
+window.CESIUM_BASE_URL = '/cesium/'
 const TOKEN = import.meta.env.VITE_CESIUM_TOKEN
 const C = (hex, a = 1) => Cesium.Color.fromCssColorString(hex).withAlpha(a)
 const STATUS_HEX = { accessible: '#5fa777', limited: '#e0be3c', cut_off: '#f05258' }

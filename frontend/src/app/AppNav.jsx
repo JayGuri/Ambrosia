@@ -14,7 +14,7 @@ export function AppNav() {
         <NavLink to="/app/archive" className={link}>Archive</NavLink>
         <NavLink to="/app/account" className={link}>Account</NavLink>
         <NavLink to="/methodology" className={`${link({ isActive: false })} hidden sm:block`}>Methodology</NavLink>
-        <button className="px-3 py-2 text-sm text-mute hover:text-ivory" onClick={async () => { await logout(); nav('/') }} title={user?.email}>Sign out</button>
+        <button className="px-3 py-2 text-sm text-mute hover:text-ivory" onClick={async () => { if (await logout()) nav('/') }} title={user?.email}>Sign out</button>
       </nav>
     </header>
   )
