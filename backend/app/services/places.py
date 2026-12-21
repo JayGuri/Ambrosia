@@ -89,3 +89,11 @@ def reverse(lat: float, lon: float) -> dict[str, Any] | None:
     if not item or "error" in item:
         return None
     return to_place(item)
+
+
+def country_iso3(lat: float, lon: float) -> str | None:
+    """ISO 3166-1 alpha-3 code of the country containing the point, from Nominatim's country relation tags."""
+    item = _throttled_get("/reverse", {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 3, "extratags": 1})
+    if not isinstance(item, dict):
+        return None
+    return (item.get("extratags") or {}).get("ISO3166-1:alpha3")

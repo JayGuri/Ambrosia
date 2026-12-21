@@ -38,3 +38,27 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
     caveats = ["Radar sees open water. Flooding under dense forest canopy or between tall buildings can be missed.",
                f"Resolution is about {stats['resolution_m']:.0f} m, so features smaller than a few pixels are not mapped."]
     return _b(head, bullets, caveats)
+
+
+def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str]) -> dict[str, Any]:
+    name = place.split(",")[0]
+    if not districts:
+        return _b(f"No {unit_label}s could be scored around {name}.", [], caveats)
+    top = districts[0]
+    head = f"{top['name']} is the highest-risk {unit_label} around {name}: score {top['score']:.0f} of 100 ({top['level']})."
+    counts: dict[str, int] = {}
+    for d in districts:
+        counts[d["level"]] = counts.get(d["level"], 0) + 1
+    order = ["severe", "high", "moderate", "low", "none"]
+    bullets = [", ".join(f"{counts[lv]} {lv}" for lv in order if lv in counts) + f" across {len(districts)} {unit_label}s."]
+    if top["drivers"]:
+        bullets.append(f"{top['name']}: " + "; ".join(top["drivers"][:3]) + ".")
+    if len(districts) > 1:
+        nxt = ", ".join(f"{d['name']} ({d['score']:.0f})" for d in districts[1:4])
+        bullets.append(f"Next highest: {nxt}.")
+    wettest = max(districts, key=lambda d: d["rain_72h_mm"] or 0)
+    if wettest["rain_72h_mm"]:
+        bullets.append(f"Most rain forecast in the next 72 h: {wettest['name']} with {wettest['rain_72h_mm']:.0f} mm.")
+    return _b(head, bullets, caveats + [
+        "Scores rank relative flood risk from terrain, water history, forecast rain, people and hospitals. "
+        "They are not a probability of flooding."])
