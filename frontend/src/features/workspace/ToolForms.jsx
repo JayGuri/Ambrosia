@@ -1,0 +1,142 @@
+import { useEffect, useMemo, useState } from 'react'
+import { analyses } from '../../api/endpoints'
+import { ApiError } from '../../api/client'
+import { Button, Field, Select } from '../../components/ui'
+import { DATE_PRESETS, presetWindows, validateWindows } from '../../lib/dates'
+import { KIND_LABEL, ymd, when } from '../../lib/format'
+import { useQuery } from '../../lib/useQuery'
+import { toast } from '../../app/toast'
+
+export const TOOLS = ['detection', 'forecast', 'risk', 'lifeline']
+const BLURB = {
+  detection: 'Find flooded land from Sentinel-1 radar by comparing a before and an after window.',
+  forecast: 'Calibrated flood probability for the next 7 days at the place centre.',
+  risk: 'Rank sub-districts by hazard, exposure and vulnerability.',
+  lifeline: 'See which hospitals and schools are cut off by road.',
+}
+const FACILITIES = [['hospital', 'Hospitals'], ['clinic', 'Clinics'], ['school', 'Schools'], ['fire_station', 'Fire stations'], ['police', 'Police'], ['shelter', 'Shelters']]
+const MAX_KM2 = 25000
+
+export function buildParams(kind, place, f) {
+  const base = { name: place.name, bbox: place.bbox }
+  if (kind === 'detection') return { place: base, pre: f.pre, post: f.post }
+  if (kind === 'forecast') return { place: { name: place.name, lat: place.lat, lon: place.lon } }
+  if (kind === 'risk') return { place: { ...base, ...(place.osm_type && place.osm_id ? { osm_type: place.osm_type, osm_id: place.osm_id } : {}) } }
+  return {
+    place: base,
+    flood: f.source === 'detection' ? { source: 'detection', analysis_id: f.detectionId } : { source: 'circle', lat: place.lat, lon: place.lon, radius_m: Number(f.radius) },
+    facility_types: f.types,
+  }
+}
+
+export function validate(kind, place, f) {
+  const e = {}
+  if (!place) { e.place = 'Search for and choose a place first.'; return e }
+  if (kind !== 'forecast' && !place.bbox) e.place = 'This place has no extent. Pick another result.'
+  if (kind === 'detection') {
+    Object.assign(e, validateWindows(f))
+    if (place.area_km2 > MAX_KM2) e.place = `This area is ${Math.round(place.area_km2).toLocaleString()} km². Detection supports up to ${MAX_KM2.toLocaleString()} km², so choose a smaller place.`
+  }
+  if (kind === 'lifeline') {
+    if (f.source === 'detection' && !f.detectionId) e.detectionId = 'Choose one of your succeeded detections.'
+    if (f.source === 'circle' && !(f.radius >= 100 && f.radius <= 20000)) e.radius = 'Radius must be 100 to 20,000 m.'
+    if (!f.types.length) e.types = 'Select at least one facility type.'
+  }
+  return e
+}
+
+export default function ToolForm({ place, onSubmitted, initial }) {
+  const [kind, setKind] = useState(initial?.kind || 'detection')
+  const p30 = useMemo(() => presetWindows(30), [])
+  const [f, setF] = useState({ preset: '30', ...p30, source: 'circle', radius: 3000, detectionId: initial?.detectionId || '', types: ['hospital', 'school'] })
+  const [errors, setErrors] = useState({})
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (initial?.kind) { setKind(initial.kind); setF((x) => ({ ...x, source: 'detection', detectionId: initial.detectionId })) } }, [initial])
+  const dets = useQuery(() => (kind === 'lifeline' ? analyses.list({ kind: 'detection', status: 'succeeded', limit: 50 }) : Promise.resolve(null)), [kind])
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
+  const win = (w, k) => (e) => set(w, { ...f[w], [k]: e.target.value })
+
+  async function submit(e) {
+    e.preventDefault()
+    const errs = validate(kind, place, f)
+    setErrors(errs)
+    if (Object.keys(errs).length) return
+    setBusy(true)
+    try {
+      const { analysis } = await analyses.create(kind, buildParams(kind, place, f))
+      onSubmitted(analysis)
+    } catch (err) {
+      if (err instanceof ApiError && err.fields) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.split('.').pop(), v])))
+      toast(err.message, 'error')
+      if (err.code === 'quota_exceeded') setErrors({ form: err.message })
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-5">
+      <div role="tablist" aria-label="Analysis type" className="grid grid-cols-2 gap-1">
+        {TOOLS.map((t) => (
+          <button type="button" key={t} role="tab" aria-selected={kind === t} onClick={() => { setKind(t); setErrors({}) }}
+            className={`min-h-[44px] border px-2 text-sm transition-colors ${kind === t ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute hover:text-ivory'}`}>{KIND_LABEL[t]}</button>
+        ))}
+      </div>
+      <p className="text-sm text-mute">{BLURB[kind]}</p>
+      {errors.place && <p role="alert" className="text-sm text-sev-severe">{errors.place}</p>}
+      {errors.form && <p role="alert" className="text-sm text-sev-severe">{errors.form}</p>}
+
+      {kind === 'detection' && (
+        <fieldset className="space-y-4">
+          <legend className="sr-only">Date windows</legend>
+          <Select label="Preset" value={f.preset} onChange={(e) => { const pr = DATE_PRESETS.find((x) => x.id === e.target.value); setF({ ...f, preset: pr?.id || 'custom', ...(pr ? presetWindows(pr.len) : {}) }) }}>
+            {DATE_PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}<option value="custom">Custom dates</option>
+          </Select>
+          {[['pre', 'Before flood'], ['post', 'After flood']].map(([w, label]) => (
+            <div key={w}>
+              <p className="mb-1.5 text-sm text-ivory/80">{label}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="From" type="date" max={ymd(new Date())} value={f[w].start} onChange={(e) => { win(w, 'start')(e); set('preset', 'custom') }} />
+                <Field label="To" type="date" max={ymd(new Date())} value={f[w].end} onChange={(e) => { win(w, 'end')(e); set('preset', 'custom') }} />
+              </div>
+              {errors[w] && <p role="alert" className="mt-1.5 text-xs text-sev-severe">! {errors[w]}</p>}
+            </div>
+          ))}
+          <p className="text-xs text-faint">Each window must be 6 to 60 days. Radar is cloud-independent but needs scenes in both windows.</p>
+        </fieldset>
+      )}
+
+      {kind === 'lifeline' && (
+        <fieldset className="space-y-4">
+          <legend className="mb-2 text-sm text-ivory/80">Flood extent</legend>
+          <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Flood source">
+            {[['detection', 'A detection I ran'], ['circle', 'Circle at place centre']].map(([v, l]) => (
+              <button type="button" key={v} role="radio" aria-checked={f.source === v} onClick={() => set('source', v)}
+                className={`min-h-[44px] border px-2 text-sm ${f.source === v ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute'}`}>{l}</button>
+            ))}
+          </div>
+          {f.source === 'detection' ? (
+            dets.loading ? <p className="text-sm text-mute">Loading your detections…</p>
+              : dets.error ? <p role="alert" className="text-sm text-sev-severe">{dets.error.message} <button type="button" className="underline" onClick={dets.reload}>Retry</button></p>
+                : dets.data?.items.length === 0 ? <p className="text-sm text-mute">You have no succeeded detections yet. Run a flood detection first, or use a circle.</p>
+                  : <Select label="Detection" value={f.detectionId} onChange={(e) => set('detectionId', e.target.value)}>
+                    <option value="">Choose a detection</option>
+                    {dets.data?.items.map((d) => <option key={d.id} value={d.id}>{d.title} · {when(d.created_at)}</option>)}
+                  </Select>
+          ) : <Field label="Radius (metres)" type="number" min="100" max="20000" step="100" value={f.radius} onChange={(e) => set('radius', e.target.value)} error={errors.radius} hint="100 to 20,000 m around the place centre." />}
+          {errors.detectionId && <p role="alert" className="text-xs text-sev-severe">! {errors.detectionId}</p>}
+          <div>
+            <p className="mb-1.5 text-sm text-ivory/80">Facility types</p>
+            <div className="flex flex-wrap gap-1.5">
+              {FACILITIES.map(([v, l]) => {
+                const on = f.types.includes(v)
+                return <button type="button" key={v} aria-pressed={on} onClick={() => set('types', on ? f.types.filter((x) => x !== v) : [...f.types, v])}
+                  className={`min-h-[40px] border px-3 text-sm ${on ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute'}`}>{on ? '✓ ' : ''}{l}</button>
+              })}
+            </div>
+            {errors.types && <p role="alert" className="mt-1.5 text-xs text-sev-severe">! {errors.types}</p>}
+          </div>
+        </fieldset>
+      )}
+      <Button type="submit" loading={busy} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
+    </form>
+  )
+}

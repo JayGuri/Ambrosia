@@ -1,0 +1,71 @@
+import { useEffect } from 'react'
+import { Link } from 'react-router-dom'
+import { forecast } from '../../api/endpoints'
+import { useQuery } from '../../lib/useQuery'
+import { ErrorState, Logo, Skeleton, Stat } from '../../components/ui'
+import { fmt, when } from '../../lib/format'
+
+const Sec = ({ title, children }) => (
+  <section className="border-t border-hair py-12">
+    <h2 className="display text-3xl sm:text-4xl">{title}</h2>
+    <div className="mt-5 max-w-2xl space-y-4 text-ivory/85">{children}</div>
+  </section>
+)
+
+export default function Methodology() {
+  const m = useQuery(() => forecast.model(), [])
+  useEffect(() => { document.title = 'Methodology · Ambrosia' }, [])
+  const d = m.data
+  return (
+    <div>
+      <header className="flex items-center justify-between px-6 py-5 sm:px-12"><Logo /><Link to="/app" className="text-sm text-gold hover:underline">Open workspace</Link></header>
+      <main id="main" className="mx-auto max-w-4xl px-6 pb-24">
+        <h1 className="display pt-10 text-5xl sm:text-6xl">Methodology</h1>
+        <p className="mt-5 max-w-2xl text-lg text-mute">What each analysis computes, which data it uses, how well the forecast model performs, and where it can be wrong.</p>
+
+        <Sec title="Data sources">
+          <ul className="list-disc space-y-2 pl-5 marker:text-gold">
+            <li><strong>Sentinel-1 radar</strong> (Copernicus / ESA) via Microsoft Planetary Computer: flood detection.</li>
+            <li><strong>GloFAS</strong> river discharge and <strong>ERA5</strong> reanalysis, served by Open-Meteo: forecast features and local climate.</li>
+            <li><strong>Copernicus DEM, ESA WorldCover, JRC Global Surface Water and Meta population grids</strong>: terrain, built-up area, permanent water and people exposed.</li>
+            <li><strong>OpenStreetMap</strong> (© contributors): places, administrative boundaries, roads and facilities.</li>
+            <li><strong>GDACS</strong>: recorded flood events used as training labels.</li>
+          </ul>
+        </Sec>
+        <Sec title="Flood detection">
+          <p>We build median radar composites for a before and an after window, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. A threshold is chosen automatically (Otsu) within a safe range, and a pixel counts as flooded only if it is also below an absolute water level.</p>
+          <p>Permanent water, steep slopes and tiny speckle patches are removed. Areas are measured geodesically. Confidence combines scene coverage with how cleanly the change separates from noise.</p>
+        </Sec>
+        <Sec title="Flood forecast">
+          <p>A gradient-boosted classifier, calibrated so that “30%” means roughly 30% of similar situations flooded, predicts the next seven days from rainfall totals, soil moisture, river discharge and location. It is trained on GDACS flood events against matched non-event days, and validated by holding out whole events.</p>
+          {m.loading ? <Skeleton className="h-28" /> : m.error ? <ErrorState error={m.error} onRetry={m.reload} title="Model card unavailable" /> : (
+            <div className="space-y-4 border border-hair p-5">
+              <p className="label">Model {d.version} · trained {when(d.trained_at)} · {fmt(d.n_events, 0)} events · {fmt(d.n_samples, 0)} samples</p>
+              <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+                <Stat label="ROC-AUC" value={fmt(d.metrics.roc_auc, 3)} /><Stat label="PR-AUC" value={fmt(d.metrics.pr_auc, 3)} />
+                <Stat label="Baseline PR-AUC" value={fmt(d.metrics.baseline_pr_auc, 3)} /><Stat label="Brier score" value={fmt(d.metrics.brier, 3)} />
+              </div>
+              <p className="text-sm text-mute">Features: {d.features.map((f) => f.label).join(', ')}.</p>
+            </div>
+          )}
+        </Sec>
+        <Sec title="District risk">
+          <p>Score = 100 × (0.5 × hazard + 0.3 × exposure + 0.2 × vulnerability). Hazard combines low-lying and steep terrain, past water recurrence, recent rain and any detected flooding. Exposure is population and built-up share. Vulnerability reflects low-lying built-up land. Each factor is scaled 0 to 1 within the chosen area, so scores rank districts against each other, not against the world.</p>
+        </Sec>
+        <Sec title="Lifeline access">
+          <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains.</p>
+        </Sec>
+        <Sec title="Limitations">
+          <ul className="list-disc space-y-2 pl-5 marker:text-gold">
+            <li>Radar can miss floods under dense vegetation or in built-up areas, and can over-report on smooth sand or wet snow.</li>
+            <li>Flood depth is a proxy class, not a measurement.</li>
+            <li>The forecast is trained on reported events, which are biased toward populated and well-covered regions.</li>
+            <li>The risk score is a transparent index, not a validated loss model.</li>
+            <li>OpenStreetMap coverage varies, so road and facility results are weaker where mapping is sparse.</li>
+            <li>Ambrosia supports decisions. It is not an official warning service.</li>
+          </ul>
+        </Sec>
+      </main>
+    </div>
+  )
+}

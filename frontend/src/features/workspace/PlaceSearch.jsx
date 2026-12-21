@@ -1,0 +1,64 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { places } from '../../api/endpoints'
+import { Spinner } from '../../components/ui'
+
+export default function PlaceSearch({ onPick, value }) {
+  const id = useId()
+  const [q, setQ] = useState(value?.name || '')
+  const [state, setState] = useState({ items: [], loading: false, error: null, searched: false })
+  const [open, setOpen] = useState(false)
+  const [hi, setHi] = useState(0)
+  const skip = useRef(false)
+
+  useEffect(() => { if (value?.name) { skip.current = true; setQ(value.name) } }, [value])
+  useEffect(() => {
+    if (skip.current) { skip.current = false; return }
+    const term = q.trim()
+    if (term.length < 2) { setState({ items: [], loading: false, error: null, searched: false }); return }
+    const ctl = new AbortController()
+    setState((s) => ({ ...s, loading: true, error: null }))
+    const t = setTimeout(() => {
+      places.search(term, ctl.signal).then(
+        (r) => { setState({ items: r.items, loading: false, error: null, searched: true }); setHi(0); setOpen(true) },
+        (e) => e.name !== 'AbortError' && setState({ items: [], loading: false, error: e, searched: true }),
+      )
+    }, 300)
+    return () => { clearTimeout(t); ctl.abort() }
+  }, [q])
+
+  const pick = (p) => { setOpen(false); skip.current = true; setQ(p.name); onPick(p) }
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, state.items.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
+    else if (e.key === 'Enter' && open && state.items[hi]) { e.preventDefault(); pick(state.items[hi]) }
+    else if (e.key === 'Escape') setOpen(false)
+  }
+  const showList = open && state.searched && q.trim().length >= 2
+  return (
+    <div className="relative">
+      <label htmlFor={id} className="sr-only">Search for a place</label>
+      <div className="relative">
+        <input id={id} role="combobox" aria-expanded={showList} aria-controls={`${id}-l`} aria-autocomplete="list"
+          aria-activedescendant={showList && state.items[hi] ? `${id}-o${hi}` : undefined}
+          value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onKeyDown={onKey} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+          placeholder="Search a city, district or river" autoComplete="off"
+          className="min-h-[44px] w-full rounded-sm border border-hair bg-ink-3 pl-3 pr-9 text-sm text-ivory placeholder:text-faint" />
+        {state.loading && <Spinner className="absolute right-3 top-3.5 text-mute" />}
+      </div>
+      {showList && (
+        <ul id={`${id}-l`} role="listbox" className="panel absolute z-20 mt-1 max-h-64 w-full overflow-auto">
+          {state.error ? <li className="px-3 py-3 text-sm text-sev-severe" role="alert">{state.error.message}</li>
+            : state.items.length === 0 ? <li className="px-3 py-3 text-sm text-mute">No places match “{q.trim()}”.</li>
+              : state.items.map((p, i) => (
+                <li key={`${p.osm_type}${p.osm_id}${i}`} id={`${id}-o${i}`} role="option" aria-selected={i === hi}
+                  onMouseDown={(e) => { e.preventDefault(); pick(p) }} onMouseEnter={() => setHi(i)}
+                  className={`cursor-pointer px-3 py-2 ${i === hi ? 'bg-white/10' : ''}`}>
+                  <div className="text-sm text-ivory">{p.name}</div>
+                  <div className="truncate text-xs text-faint">{p.display_name}</div>
+                </li>
+              ))}
+        </ul>
+      )}
+    </div>
+  )
+}

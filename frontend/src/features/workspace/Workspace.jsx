@@ -1,0 +1,103 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { analyses } from '../../api/endpoints'
+import { useQuery } from '../../lib/useQuery'
+import { Button, EmptyState, ErrorState, LevelBadge, Skeleton } from '../../components/ui'
+import { KIND_LABEL, when } from '../../lib/format'
+import PlaceSearch from './PlaceSearch'
+import ToolForm from './ToolForms'
+import ResultPanel from './ResultPanel'
+import { useJob } from './useJob'
+import { toast } from '../../app/toast'
+import Boundary from '../../components/Boundary'
+
+const GlobeStage = lazy(() => import('./GlobeStage'))
+const GEO_FILE = { detection: ['flood', 'flood.geojson'], risk: ['districts', 'districts.geojson'], lifeline: ['layers', 'lifeline.geojson'] }
+
+function Recent({ onOpen, version }) {
+  const q = useQuery(() => analyses.list({ limit: 8 }), [version])
+  if (q.loading) return <div className="space-y-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-14" />)}</div>
+  if (q.error) return <ErrorState error={q.error} onRetry={q.reload} title="Could not load recent analyses" />
+  if (!q.data.items.length) return <EmptyState title="Nothing yet">Pick a place and run your first analysis. Results appear here.</EmptyState>
+  return (
+    <ul className="space-y-1.5">
+      {q.data.items.map((x) => (
+        <li key={x.id}>
+          <button onClick={() => onOpen(x.id)} className="flex min-h-[52px] w-full items-center justify-between gap-3 border border-hair px-3 py-2 text-left hover:bg-white/5">
+            <span className="min-w-0"><span className="block truncate text-sm">{x.title}</span><span className="label">{KIND_LABEL[x.kind]} · {x.status === 'succeeded' ? when(x.created_at) : x.status}</span></span>
+            {x.level && <LevelBadge level={x.level} />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export default function Workspace() {
+  const [sp, setSp] = useSearchParams()
+  const id = sp.get('a')
+  const job = useJob(id)
+  const [place, setPlace] = useState(null)
+  const [tab, setTab] = useState('new')
+  const [vis, setVis] = useState({})
+  const [geo, setGeo] = useState({})
+  const [geoState, setGeoState] = useState({ error: null })
+  const [globeError, setGlobeError] = useState(null)
+  const [sheet, setSheet] = useState(true)
+  const [preset, setPreset] = useState(null)
+  const [recentVersion, setRecentVersion] = useState(0)
+  const a = job.analysis
+
+  useEffect(() => { document.title = 'Workspace · Ambrosia' }, [])
+  // Fetch geo files once an analysis has succeeded.
+  useEffect(() => {
+    setGeo({}); setGeoState({ error: null })
+    if (!a || a.status !== 'succeeded' || !GEO_FILE[a.kind]) return
+    const [key, file] = GEO_FILE[a.kind]
+    let dead = false
+    analyses.json(a.id, file).then((j) => !dead && setGeo({ [key]: j }), (e) => !dead && setGeoState({ error: e }))
+    return () => { dead = true }
+  }, [a?.id, a?.status]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setVis({}) }, [a?.id])
+  useEffect(() => { if (a && (a.status === 'succeeded' || a.status === 'failed')) setRecentVersion((v) => v + 1) }, [a?.status, a?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (a?.status === 'failed') toast(a.error?.message || 'Analysis failed', 'error'); if (a?.status === 'succeeded') toast('Analysis complete', 'success') }, [a?.status]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const open = useCallback((x) => { setSp({ a: x }); setSheet(true) }, [setSp])
+  const onNew = () => setSp({})
+  const globePlace = place || (a?.place?.bbox ? { ...a.place, bbox: a.place.bbox } : null)
+
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-ink">
+      {globeError ? (
+        <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe is unavailable" error={{ message: 'This browser could not start WebGL. You can still run analyses and read reports; the results panel works without the globe.' }} /></div>
+      ) : (
+        <Boundary fallback={(e) => <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe stopped working" error={{ message: `The globe hit a problem (${e?.message || e?.name || 'unknown'}). Results are still available in the panel; reload to retry.` }} /></div>}>
+        <Suspense fallback={<div className="grid h-full place-items-center text-mute" role="status"><span className="label">Loading globe…</span></div>}>
+          <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} />
+        </Suspense>
+        </Boundary>
+      )}
+      <aside aria-label="Analysis panel"
+        className={`panel absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-lg md:inset-y-3 md:left-3 md:right-auto md:w-[400px] md:rounded-sm ${sheet ? 'max-h-[62dvh]' : 'max-h-[72px]'} md:max-h-none`}>
+        <button className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-white/25 md:hidden" aria-label={sheet ? 'Collapse panel' : 'Expand panel'} aria-expanded={sheet} onClick={() => setSheet(!sheet)} />
+        <div className="shrink-0 p-4 pb-3"><PlaceSearch value={globePlace} onPick={(p) => { setPlace(p); setSheet(true) }} /></div>
+        <div className="scroll-y min-h-0 flex-1 px-4 pb-5">
+          {id ? (
+            <ResultPanel job={job} geoState={geoState} vis={vis} setVis={setVis} onNew={onNew}
+              onLifeline={(did) => { setSp({}); setPreset({ kind: 'lifeline', detectionId: did }); setTab('new') }} />
+          ) : (
+            <>
+              <div role="tablist" className="mb-4 flex gap-5 border-b border-hair">
+                {[['new', 'New analysis'], ['recent', 'Recent']].map(([k, l]) => (
+                  <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[40px] border-b-2 text-sm ${tab === k ? 'border-gold text-gold' : 'border-transparent text-mute'}`}>{l}</button>
+                ))}
+              </div>
+              {tab === 'new' ? <ToolForm place={place || (a ? globePlace : null)} initial={preset} onSubmitted={(x) => open(x.id)} /> : <Recent onOpen={open} version={recentVersion} />}
+              {tab === 'new' && !place && <p className="mt-3 text-xs text-faint">Search above to choose where to analyse.</p>}
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  )
+}

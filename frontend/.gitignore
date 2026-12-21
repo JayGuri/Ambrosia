@@ -25,3 +25,8 @@ dist-ssr
 
 # Environment variables
 .env
+public/cesium
+dist
+playwright-report
+test-results
+.playwright-mcp

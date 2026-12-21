@@ -1,0 +1,103 @@
+import { Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../../components/ui'
+import Briefing from '../../components/Briefing'
+import Sparkline from '../../components/Sparkline'
+import { KIND_LABEL, fmt, pct, day } from '../../lib/format'
+
+export const LAYERS = {
+  detection: [['overlay', 'Radar flood overlay'], ['polygons', 'Flood polygons']],
+  risk: [['districts', 'District risk']],
+  lifeline: [['flood', 'Flood extent'], ['blocked_road', 'Blocked roads'], ['route_baseline', 'Normal routes'], ['route_crisis', 'Crisis routes'], ['facility', 'Facilities']],
+  forecast: [['marker', 'Forecast marker']],
+}
+
+export function JobProgress({ a, onRetry }) {
+  const p = Math.round((a.progress || 0) * 100)
+  if (a.status === 'failed') return <ErrorState title={`${KIND_LABEL[a.kind]} failed`} error={{ message: a.error?.message || 'The analysis failed.' }} onRetry={onRetry} />
+  return (
+    <div className="space-y-3" role="status" aria-live="polite">
+      <p className="label">{a.status === 'queued' ? 'Queued' : 'Running'}</p>
+      <p className="display text-2xl">{a.title}</p>
+      <p className="text-sm text-mute">{a.stage || 'Waiting for a worker'}</p>
+      <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p} aria-label="Analysis progress" className="h-1.5 w-full bg-white/10">
+        <div className="h-full bg-gold transition-[width] duration-500" style={{ width: `${Math.max(4, p)}%` }} />
+      </div>
+      <p className="font-mono text-xs text-faint">{p}%</p>
+    </div>
+  )
+}
+
+function Layers({ kind, vis, setVis }) {
+  return (
+    <fieldset>
+      <legend className="label mb-2">Layers</legend>
+      <div className="space-y-1">
+        {LAYERS[kind].map(([k, l]) => (
+          <label key={k} className="flex min-h-[36px] cursor-pointer items-center gap-3 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[#F2D16D]" checked={vis[k] !== false} onChange={(e) => setVis({ ...vis, [k]: e.target.checked })} />{l}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function Summary({ a, geoState }) {
+  const r = a.result
+  if (a.kind === 'detection') return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3"><LevelBadge level={r.severity} /><span className="text-xs text-mute">Confidence {r.confidence.level}</span></div>
+      <div className="grid grid-cols-2 gap-4"><Stat label="Flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Of area" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Area" value={fmt(r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Depth class" value={r.depth_proxy.category} /></div>
+      {geoState.error && <p role="alert" className="text-xs text-sev-severe">Flood polygons could not load: {geoState.error.message}</p>}
+    </div>
+  )
+  if (a.kind === 'forecast') return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3"><LevelBadge level={r.peak.level} /><span className="text-sm">Peak {pct(r.peak.probability)} on {day(r.peak.date)}</span></div>
+      <Sparkline days={r.days} />
+    </div>
+  )
+  if (a.kind === 'risk') return (
+    <div className="space-y-3">
+      <p className="label">Highest risk {r.unit_label || 'districts'}</p>
+      <ol className="space-y-2">{r.districts.slice(0, 5).map((d) => (
+        <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{d.name}</span><span className="flex shrink-0 items-center gap-2"><span className="font-mono text-xs text-mute">{Math.round(d.score)}</span><LevelBadge level={d.level} /></span></li>
+      ))}</ol>
+      {geoState.error && <p role="alert" className="text-xs text-sev-severe">District map could not load: {geoState.error.message}</p>}
+    </div>
+  )
+  const s = r.summary
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4"><Stat label="Facilities" value={s.total} /><Stat label="Cut off" value={s.cut_off} /><Stat label="Limited" value={s.limited} /><Stat label="Blocked roads" value={fmt(s.roads_blocked_km)} unit="km" /></div>
+      <p className="text-xs text-mute">Pin status: ✓ accessible · ! limited · ✕ cut off</p>
+      {geoState.error && <p role="alert" className="text-xs text-sev-severe">Route layers could not load: {geoState.error.message}</p>}
+    </div>
+  )
+}
+
+export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifeline }) {
+  const { analysis: a, error, loading, retry } = job
+  if (loading && !a) return <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-24" /><Skeleton className="h-16" /></div>
+  if (error && !a) return <ErrorState error={error} onRetry={retry} title="Could not load this analysis" />
+  if (!a) return null
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-3">
+        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 className="display mt-1 text-2xl leading-tight">{a.title}</h2></div>
+        <Button variant="quiet" className="min-h-[36px] px-2" onClick={onNew}>New</Button>
+      </div>
+      {(a.status === 'queued' || a.status === 'running' || a.status === 'failed') && <JobProgress a={a} onRetry={onNew} />}
+      {a.status === 'succeeded' && a.result && (
+        <>
+          <Summary a={a} geoState={geoState} />
+          <Briefing b={a.result.briefing} />
+          <Layers kind={a.kind} vis={vis} setVis={setVis} />
+          <div className="flex flex-wrap gap-2">
+            <LinkButton to={`/app/analyses/${a.id}`}>Open full report</LinkButton>
+            {a.kind === 'detection' && <Button variant="ghost" onClick={() => onLifeline(a.id)}>Check lifeline access</Button>}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

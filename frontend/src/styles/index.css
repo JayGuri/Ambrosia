@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ink: 7 9 14;
+  --ink-2: 13 17 26;
+  --ink-3: 20 26 38;
+  --line: 255 255 255;
+  --ivory: 240 234 220;
+  --mute: 160 170 184;
+  --faint: 118 130 148;
+  --gold: 242 209 109;
+  --gold-dim: 166 136 58;
+  /* severity scale: mirrors the API Level, always paired with a label + bar shape */
+  --sev-none: 110 135 168;
+  --sev-low: 95 167 119;
+  --sev-moderate: 224 190 60;
+  --sev-high: 232 124 52;
+  --sev-severe: 240 82 88;
+}
+html { background: rgb(var(--ink)); color-scheme: dark; scroll-behavior: smooth; }
+body {
+  margin: 0; font-family: 'DM Sans', system-ui, sans-serif; color: rgb(var(--ivory) / .88);
+  background: rgb(var(--ink)); -webkit-font-smoothing: antialiased; line-height: 1.55;
+}
+:focus-visible { outline: 2px solid rgb(var(--gold)); outline-offset: 2px; border-radius: 2px; }
+::selection { background: rgb(var(--gold) / .35); }
+.border-hair { border-color: rgb(var(--line) / .09); }
+.label { font-family: 'JetBrains Mono', monospace; font-size: .6875rem; letter-spacing: .14em; text-transform: uppercase; color: rgb(var(--faint)); }
+.display { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 300; letter-spacing: .02em; color: rgb(var(--ivory)); }
+.panel { background: rgb(var(--ink-2) / .92); border: 1px solid rgb(var(--line) / .09); backdrop-filter: blur(8px); }
+.skeleton { background: linear-gradient(90deg, rgb(var(--line)/.04), rgb(var(--line)/.1), rgb(var(--line)/.04)); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 4px; }
+@keyframes sk { to { background-position: -200% 0; } }
+.scroll-y { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--line)/.2) transparent; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; z-index: 100; background: rgb(var(--gold)); color: #000; padding: 8px 12px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+.cesium-widget-credits { font-size: 10px !important; opacity: .6; }
+.cesium-widget-credits a { color: inherit !important; }
+.cesium-viewer-bottom { top: 6px !important; bottom: auto !important; left: auto !important; right: 8px !important; width: auto !important; }
+.cesium-credit-logoContainer img { height: 16px !important; width: auto !important; }
