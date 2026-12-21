@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
-from app.security import ip_limiter, login_limiter  # noqa: E402
+from app.security import account_limiter, ip_limiter, login_limiter  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +25,7 @@ def _fresh_db():
     Base.metadata.create_all(engine)
     login_limiter._hits.clear()
     ip_limiter._hits.clear()
+    account_limiter._hits.clear()
     yield
 
 

@@ -88,30 +88,41 @@ class SlidingLimiter:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def _trim(self, key: str, now: float) -> deque[float]:
-        q = self._hits[key]
+    def _trim(self, key: str, now: float) -> deque[float] | None:
+        q = self._hits.get(key)
         while q and now - q[0] > self.window:
             q.popleft()
+        if q is not None and not q:
+            del self._hits[key]  # don't let one-off keys accumulate
+            return None
         return q
 
     def retry_after(self, key: str) -> int:
         with self._lock:
             now = time.time()
             q = self._trim(key, now)
-            return int(self.window - (now - q[0])) + 1 if len(q) >= self.limit else 0
+            return int(self.window - (now - q[0])) + 1 if q and len(q) >= self.limit else 0
 
     def hit(self, key: str) -> None:
         with self._lock:
-            self._trim(key, time.time()).append(time.time())
+            now = time.time()
+            if len(self._hits) > 100_000:  # ponytail: crude sweep under key-spraying; Redis if scaled out
+                for k in list(self._hits):
+                    self._trim(k, now)
+            self._hits[key].append(now)
 
     def reset(self, key: str) -> None:
         with self._lock:
             self._hits.pop(key, None)
 
 
-login_limiter = SlidingLimiter(get_settings().login_max_failures, get_settings().login_window_s)
-# Looser per-IP ceiling so one address can't spray many accounts, without locking out a shared NAT.
-ip_limiter = SlidingLimiter(get_settings().login_max_failures * 5, get_settings().login_window_s)
+_s = get_settings()
+# Strict limit per (account, IP): stops guessing from one place without letting a stranger lock the owner out.
+login_limiter = SlidingLimiter(_s.login_max_failures, _s.login_window_s)
+# Per-IP ceiling against spraying many accounts; per-account ceiling against distributed guessing (high, so a
+# lockout DoS needs a large botnet).
+ip_limiter = SlidingLimiter(_s.login_max_failures * 5, _s.login_window_s)
+account_limiter = SlidingLimiter(_s.login_max_failures * 10, _s.login_window_s)
 
 
 def client_ip(request: Request) -> str:

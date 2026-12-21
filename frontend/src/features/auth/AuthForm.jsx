@@ -8,6 +8,11 @@ import { safeNext } from '../../app/Guard'
 import { Button, Field, Logo } from '../../components/ui'
 import { validateAuth } from './validate'
 
+const OAUTH_ERRORS = {
+  oauth_failed: 'Google sign-in did not complete. Try again or use email.',
+  account_exists: 'An account with this email already uses a password. Sign in with your email and password.',
+}
+
 export default function AuthForm({ mode }) {
   const signup = mode === 'signup'
   const [params] = useSearchParams()
@@ -18,7 +23,7 @@ export default function AuthForm({ mode }) {
   const [v, setV] = useState({ name: '', email: '', password: '' })
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState(
-    params.get('error') === 'oauth_failed' ? 'Google sign-in did not complete. Try again or use email.' : '',
+    OAUTH_ERRORS[params.get('error')] || '',
   )
   const [busy, setBusy] = useState(false)
   const set = (k) => (e) => setV((s) => ({ ...s, [k]: e.target.value }))

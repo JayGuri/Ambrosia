@@ -71,13 +71,13 @@ def test_google_callback_rejects_bad_state(client):
     assert r.status_code == 302 and r.headers["location"] == "/login?error=oauth_failed"
 
 
-def test_lockout_is_per_account_and_success_does_not_clear_other_accounts(client):
+def test_lockout_is_per_account_ip_pair(client):
     signup(client, "a@example.org")
     signup(client, "b@example.org")
     client.cookies.clear()
     for _ in range(10):
         client.post("/api/auth/login", json={"email": "a@example.org", "password": "wrong-password"})
-    # Account a is locked even though the attacker could rotate IPs; account b still works from this IP.
+    # a is locked for this IP; b still works from the same IP.
     assert client.post("/api/auth/login", json={"email": "a@example.org", "password": "correct-horse-1"}).status_code == 429
     assert client.post("/api/auth/login", json={"email": "b@example.org", "password": "correct-horse-1"}).status_code == 200
     assert client.post("/api/auth/login", json={"email": "a@example.org", "password": "correct-horse-1"}).status_code == 429
@@ -119,3 +119,10 @@ def test_body_limit_counts_bytes_without_content_length(client):
 
     r = client.post("/api/auth/login", content=chunks(), headers={"content-type": "application/json"})
     assert r.status_code == 413 and r.json()["error"]["code"] == "payload_too_large"
+
+
+def test_limiter_reads_do_not_grow_memory():
+    from app.security import SlidingLimiter
+    lim = SlidingLimiter(3, 60)
+    for i in range(100):
+        assert lim.retry_after(f"k{i}") == 0
