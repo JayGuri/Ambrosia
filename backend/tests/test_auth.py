@@ -126,3 +126,4 @@ def test_limiter_reads_do_not_grow_memory():
     lim = SlidingLimiter(3, 60)
     for i in range(100):
         assert lim.retry_after(f"k{i}") == 0
+    assert lim._hits == {}
