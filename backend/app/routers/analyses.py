@@ -17,7 +17,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import Analysis, AnalysisFile, User
 from app.schemas import KIND_TITLES, AnalysisIn
-from app.security import claim_quota, current_user, daily_limit
+from app.security import claim_quota, current_user, daily_limit, effective_plan
 from app.services.forecast import predict
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -64,7 +64,7 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
                  stage="Queued")
     db.add(a)
     db.commit()
-    jobs.submit(a.id)
+    jobs.submit(a.id, plan=effective_plan(user))
     db.refresh(a)
     return {"analysis": detail(a)}
 

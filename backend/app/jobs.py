@@ -6,7 +6,10 @@ to scale out, replace `submit` with a queue (e.g. RQ/Celery) — runners stay un
 
 from __future__ import annotations
 
+import heapq
+import itertools
 import logging
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +21,8 @@ from sqlalchemy import delete, select, update
 from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
-from app.models import Analysis, AnalysisFile, utcnow
+from app.models import Analysis, AnalysisFile, User, utcnow
+from app.security import effective_plan
 
 log = logging.getLogger(__name__)
 
@@ -72,11 +76,27 @@ def _get_pool() -> ThreadPoolExecutor:
     return _pool
 
 
-def submit(analysis_id: str) -> None:
+# Paid plans' analyses start first when workers are busy (the Analyst plan's "priority processing queue"); FIFO within
+# a plan. Each submit adds one heap entry and one pool task, and each task runs whichever queued analysis ranks first.
+PRIORITY = {"enterprise": 0, "pro": 1, "free": 2}
+_queue: list[tuple[int, int, str]] = []
+_queue_lock = threading.Lock()
+_seq = itertools.count()
+
+
+def submit(analysis_id: str, plan: str = "free") -> None:
     if get_settings().env == "test":
         execute(analysis_id)  # deterministic in tests
-    else:
-        _get_pool().submit(execute, analysis_id)
+        return
+    with _queue_lock:
+        heapq.heappush(_queue, (PRIORITY.get(plan, PRIORITY["free"]), next(_seq), analysis_id))
+    _get_pool().submit(_run_next)
+
+
+def _run_next() -> None:
+    with _queue_lock:
+        _, _, analysis_id = heapq.heappop(_queue)
+    execute(analysis_id)
 
 
 def _fail(analysis_id: str, code: str, message: str) -> None:
@@ -125,9 +145,11 @@ def recover_interrupted() -> None:
         db.execute(update(Analysis).where(Analysis.status == "running").values(
             status="failed", error_code="interrupted", finished_at=utcnow(),
             error_message="The server restarted while this analysis was running. Please run it again."))
-        queued = db.scalars(select(Analysis.id).where(Analysis.status == "queued")).all()
-    for aid in queued:
-        submit(aid)
+        queued = [(aid, effective_plan(u)) for aid, u in db.execute(
+            select(Analysis.id, User).join(User, User.id == Analysis.user_id).where(Analysis.status == "queued")
+            .order_by(Analysis.created_at))]
+    for aid, plan in queued:
+        submit(aid, plan=plan)
 
 
 def shutdown() -> None:

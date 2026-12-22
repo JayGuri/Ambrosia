@@ -145,3 +145,23 @@ def test_restart_fails_running_jobs_and_resumes_queued_ones(authed, fake_runner)
     died, resumed = (authed.get(f"/api/analyses/{i}").json()["analysis"] for i in ids)
     assert died["status"] == "failed" and died["error"]["code"] == "interrupted"
     assert resumed["status"] == "succeeded" and len(fake_runner) == 1
+
+
+def test_paid_plans_jump_the_queue(monkeypatch):
+    from app.config import get_settings
+    tasks, ran = [], []
+
+    class Pool:  # records work instead of running it, so we control when the workers pick jobs
+        def submit(self, fn, *a):
+            tasks.append((fn, a))
+
+    monkeypatch.setattr(get_settings(), "env", "dev")
+    monkeypatch.setattr(jobs, "_get_pool", lambda: Pool())
+    monkeypatch.setattr(jobs, "execute", ran.append)
+    jobs.submit("free-1", plan="free")
+    jobs.submit("free-2", plan="free")
+    jobs.submit("pro-1", plan="pro")
+    jobs.submit("ent-1", plan="enterprise")
+    for fn, a in tasks:
+        fn(*a)
+    assert ran == ["ent-1", "pro-1", "free-1", "free-2"]
