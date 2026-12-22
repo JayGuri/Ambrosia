@@ -30,7 +30,7 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | D5 | In-process job runner (`ThreadPoolExecutor` fed from a plan-priority heap: enterprise → pro → free, FIFO within a plan), job state in the DB, soft 15-min cap checked at each stage report | Celery + Redis | Jobs take 10 s–5 min at low volume; DB state survives polling and restarts (running → `interrupted`, queued → resumed). Ceiling: one API process; upgrade by moving `jobs.submit` to a queue |
 | D6 | JWT in an **httpOnly, SameSite=Lax** cookie; same-origin SPA (Vite proxy in dev, FastAPI serves the SPA in prod) | JWT in localStorage | XSS cannot steal it; no tokens in URLs; SameSite blocks cross-site POSTs |
 | D7 | SQLAlchemy 2 + Alembic; SQLite default, Postgres via `DATABASE_URL` | MongoDB | Relational ownership (user → analyses), migrations, zero-setup dev |
-| D8 | Deterministic briefing generated from computed numbers; optional LLM rewrite only with `ANTHROPIC_API_KEY`, rejected if it introduces numbers absent from the source | LLM-only narrative | No hallucinated figures; works with no keys |
+| D8 | Deterministic briefing generated from computed numbers, with caveats | LLM narrative | No hallucinated figures; works with no keys. An LLM rewrite would have to be rejected whenever it introduces a number absent from the source; not built |
 | D9 | **No mock data anywhere.** A failure is shown as a failure with its reason and a retry. | "Simulated" fallbacks | Honesty is a product requirement |
 | D10 | Every upstream call is budgeted: our own Overpass client rotates three mirrors within a time budget; OSM roads are fetched with it and only *built* by OSMnx | OSMnx's downloader | OSMnx retries 429/502/504 forever, which hung jobs for minutes or indefinitely |
 | D11 | Analyses clip to the place's real outline (Nominatim polygon, validated) when one exists, not its bounding box | bbox only | A district's bbox can be 2× its area; counts must be inside the place |
@@ -52,7 +52,6 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | Nominatim / Overpass (OSM) | Geocoding (Accept-Language forwarded), fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |
 | Razorpay *(keys)* | Paid plans | `RAZORPAY_KEY_ID/SECRET`, server-side only |
 | Google OAuth *(keys)* | Social login | `GOOGLE_CLIENT_ID/SECRET` |
-| Anthropic *(optional)* | Narrative rewrite of the briefing | `ANTHROPIC_API_KEY` |
 
 ## 4. API contract (v1)
 

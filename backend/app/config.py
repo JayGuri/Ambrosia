@@ -35,9 +35,6 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
 
-    anthropic_api_key: str = ""
-    anthropic_model: str = "claude-sonnet-5-5"
-
     login_max_failures: int = Field(10, ge=1)
     login_window_s: int = 15 * 60
 
