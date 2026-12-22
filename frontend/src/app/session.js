@@ -7,7 +7,7 @@ const HINT = 'ambrosia_hint' // non-secret flag: 'a session probably exists'. Av
 const hint = (on) => { try { on ? localStorage.setItem(HINT, '1') : localStorage.removeItem(HINT) } catch { /* private mode */ } }
 export const hasHint = () => { try { return !!localStorage.getItem(HINT) } catch { return false } }
 
-/** status: 'idle' (not asked yet) | 'loading' | 'authed' | 'anon'. The cookie is the only credential; we never decode tokens. */
+/** status: 'idle' (not asked yet) | 'loading' | 'authed' | 'anon' | 'offline' (server unreachable). The cookie is the only credential; we never decode tokens. */
 export const useSession = create((set, get) => ({
   status: 'idle',
   user: null,
@@ -18,9 +18,10 @@ export const useSession = create((set, get) => ({
       const { user } = await auth.me()
       hint(true)
       set({ user, status: 'authed' })
-    } catch {
-      hint(false)
-      set({ user: null, status: 'anon' })
+    } catch (e) {
+      // Only a 401 means signed out. A restart, outage or dropped connection keeps the hint and offers a retry,
+      // instead of bouncing a signed-in user to the login page.
+      if (e?.status === 401) { hint(false); set({ user: null, status: 'anon' }) } else set({ user: null, status: 'offline' })
     }
   },
   setUser: (user) => { hint(true); set({ user, status: 'authed' }) },
