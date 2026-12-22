@@ -39,3 +39,19 @@ describe('lifeline flood circle', () => {
     expect(validate('lifeline', vashi, { ...f, radius: 1100 }).radius).toBeUndefined()
   })
 })
+
+describe('pins placed on the globe', () => {
+  const vashi = { name: 'Vashi', lat: 19.0758, lon: 72.9952, bbox: [72.975236, 19.055784, 73.015236, 19.095784] }
+  const f = { source: 'circle', radius: 800, types: ['hospital'] }
+  it('uses the placed centre and route start', () => {
+    const p = buildParams('lifeline', vashi, { ...f, center: { lat: 19.07, lon: 73.0 }, hub: { lat: 19.06, lon: 72.98 } })
+    expect(p.flood).toEqual({ source: 'circle', lat: 19.07, lon: 73.0, radius_m: 800 })
+    expect(p.hub).toEqual({ lat: 19.06, lon: 72.98 })
+    expect(buildParams('lifeline', vashi, f).hub).toBeUndefined()
+  })
+  it('refuses pins outside the place', async () => {
+    const { validate } = await import('./ToolForms')
+    expect(validate('lifeline', vashi, { ...f, center: { lat: 20, lon: 73 } }).radius).toMatch(/outside Vashi/)
+    expect(validate('lifeline', vashi, { ...f, hub: { lat: 19.07, lon: 74 } }).hub).toMatch(/outside Vashi/)
+  })
+})

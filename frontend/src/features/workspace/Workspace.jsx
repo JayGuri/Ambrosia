@@ -54,6 +54,11 @@ export default function Workspace() {
   const [sheet, setSheet] = useState(true)
   const [preset, setPreset] = useState(null)
   const [recentVersion, setRecentVersion] = useState(0)
+  const [pick, setPick] = useState(null) // 'center' | 'hub' while the user is placing a pin on the globe
+  const [pins, setPins] = useState({ center: null, hub: null })
+  const [circle, setCircle] = useState(null) // the lifeline circle to preview, from the form
+  useEffect(() => { setPins({ center: null, hub: null }); setPick(null) }, [place])
+  useEffect(() => { if (!pick) return; const k = (e) => e.key === 'Escape' && setPick(null); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [pick])
   const a = job.analysis
 
   useEffect(() => { document.title = 'Workspace · Ambrosia' }, [])
@@ -82,7 +87,8 @@ export default function Workspace() {
       ) : (
         <Boundary fallback={(e) => <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe stopped working" error={{ message: `The globe hit a problem (${e?.message || e?.name || 'unknown'}). Results are still available in the panel; reload to retry.` }} /></div>}>
         <Suspense fallback={<div className="grid h-full place-items-center text-mute" role="status"><span className="label">Loading globe…</span></div>}>
-          <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} />
+          <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} pick={id ? null : pick} pins={id ? null : pins} circle={id ? null : circle}
+            onPickPoint={(k, p) => { setPins((x) => ({ ...x, [k]: p })); setPick(null); setSheet(true) }} />
         </Suspense>
         </Boundary>
       )}
@@ -101,7 +107,7 @@ export default function Workspace() {
                   <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[40px] border-b-2 text-sm ${tab === k ? 'border-gold text-gold' : 'border-transparent text-mute'}`}>{l}</button>
                 ))}
               </div>
-              {tab === 'new' ? <ToolForm place={place || (a ? globePlace : null)} initial={preset} onSubmitted={(x) => open(x.id)} /> : <Recent onOpen={open} version={recentVersion} />}
+              {tab === 'new' ? <ToolForm place={place || (a ? globePlace : null)} initial={preset} onSubmitted={(x) => { setCircle(null); open(x.id) }} pins={pins} pick={pick} onPick={(k) => { setPick(k); if (window.innerWidth < 768) setSheet(false) }} onClearPin={(k) => setPins((x) => ({ ...x, [k]: null }))} onCircle={setCircle} /> : <Recent onOpen={open} version={recentVersion} />}
               {tab === 'new' && !place && <p className="mt-3 text-xs text-faint">Search above to choose where to analyse.</p>}
             </>
           )}

@@ -26,6 +26,7 @@ export const defaultRadius = (bbox) => Math.min(20000, Math.max(100, Math.round(
 const LABEL = { detection: "Detection", risk: "District risk", lifeline: "Lifeline" }
 
 export function buildParams(kind, place, f) {
+  const c = f.center || { lat: place.lat, lon: place.lon }
   const area = ['Polygon', 'MultiPolygon'].includes(place.boundary?.type)
   // The real outline, so analyses count only inside the chosen place rather than its bounding box.
   const base = { name: place.name, bbox: place.bbox, ...(area ? { boundary: place.boundary } : {}) }
@@ -34,7 +35,8 @@ export function buildParams(kind, place, f) {
   if (kind === 'risk') return { place: { ...base, ...(place.osm_type && place.osm_id ? { osm_type: place.osm_type, osm_id: place.osm_id } : {}) } }
   return {
     place: base,
-    flood: f.source === 'detection' ? { source: 'detection', analysis_id: f.detectionId } : { source: 'circle', lat: place.lat, lon: place.lon, radius_m: Number(f.radius) },
+    flood: f.source === 'detection' ? { source: 'detection', analysis_id: f.detectionId } : { source: 'circle', lat: c.lat, lon: c.lon, radius_m: Number(f.radius) },
+    ...(f.hub ? { hub: f.hub } : {}),
     facility_types: f.types,
   }
 }
@@ -54,9 +56,24 @@ export function validate(kind, place, f) {
     if (f.source === 'detection' && !f.detectionId) e.detectionId = 'Choose one of your succeeded detections.'
     if (f.source === 'circle' && !(f.radius >= 100 && f.radius <= 20000)) e.radius = 'Radius must be 100 to 20,000 m.'
     else if (f.source === 'circle' && place.bbox && f.radius >= Math.hypot(...sidesM(place.bbox)) / 2) e.radius = `This circle covers all of ${place.name}, leaving no dry roads to compare. Try about ${defaultRadius(place.bbox).toLocaleString()} m.`
+    const inside = (p) => !place.bbox || (p.lon >= place.bbox[0] && p.lon <= place.bbox[2] && p.lat >= place.bbox[1] && p.lat <= place.bbox[3])
+    if (f.source === 'circle' && f.center && !inside(f.center)) e.radius = `The circle centre is outside ${place.name}. Place it inside the outlined area.`
+    if (f.hub && !inside(f.hub)) e.hub = `The route start is outside ${place.name}. Place it inside the outlined area.`
     if (!f.types.length) e.types = 'Select at least one facility type.'
   }
   return e
+}
+
+function PinControl({ label, value, active, onPick, onClear, fallback }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span><span className="text-ivory/80">{label}:</span> <span className="text-mute">{value ? `${value.lat.toFixed(4)}, ${value.lon.toFixed(4)}` : fallback}</span></span>
+      <span className="flex gap-1">
+        <Button type="button" variant="quiet" className="min-h-[36px] px-2" aria-pressed={active} onClick={onPick}>{active ? 'Click the globe…' : 'Place on globe'}</Button>
+        {value && <Button type="button" variant="quiet" className="min-h-[36px] px-2" onClick={onClear}>Reset</Button>}
+      </span>
+    </div>
+  )
 }
 
 function Usage() {
@@ -66,7 +83,7 @@ function Usage() {
   return <p className="text-center text-xs text-mute">{u.analyses_today} of {u.daily_limit} analyses used today{left === 0 ? ' · the limit resets at midnight UTC' : ''}. Failed runs caused by a data provider do not count.</p>
 }
 
-export default function ToolForm({ place, onSubmitted, initial }) {
+export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick, onPick, onClearPin, onCircle }) {
   const [kind, setKind] = useState(initial?.kind || 'detection')
   const p30 = useMemo(() => presetWindows(30), [])
   const [f, setF] = useState({ preset: '30', ...p30, source: 'circle', radius: 3000, detectionId: initial?.detectionId || '', types: ['hospital', 'school'] })
@@ -77,16 +94,20 @@ export default function ToolForm({ place, onSubmitted, initial }) {
   const dets = useQuery(() => (kind === 'lifeline' ? analyses.list({ kind: 'detection', status: 'succeeded', limit: 50 }) : Promise.resolve(null)), [kind])
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const win = (w, k) => (e) => set(w, { ...f[w], [k]: e.target.value })
-  const blocker = Object.values(validate(kind, place, f))[0] // the first reason Run is off, shown beside it
+  const fx = { ...f, center: pins.center, hub: pins.hub } // pins placed on the globe
+  const blocker = Object.values(validate(kind, place, fx))[0] // the first reason Run is off, shown beside it
+  const previewing = kind === 'lifeline' && f.source === 'circle' && place?.bbox
+  const cLat = pins.center?.lat ?? place?.lat, cLon = pins.center?.lon ?? place?.lon
+  useEffect(() => { onCircle?.(previewing && Number(f.radius) >= 100 ? { lat: cLat, lon: cLon, radius: Number(f.radius) } : null) }, [previewing, cLat, cLon, f.radius]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e) {
     e.preventDefault()
-    const errs = validate(kind, place, f)
+    const errs = validate(kind, place, fx)
     setErrors(errs)
     if (Object.keys(errs).length) return
     setBusy(true)
     try {
-      const { analysis } = await analyses.create(kind, buildParams(kind, place, f))
+      const { analysis } = await analyses.create(kind, buildParams(kind, place, fx))
       onSubmitted(analysis)
       useSession.getState().refresh()
     } catch (err) {
@@ -132,7 +153,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
         <fieldset className="space-y-4">
           <legend className="mb-2 text-sm text-ivory/80">Flood extent</legend>
           <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Flood source">
-            {[['detection', 'A detection I ran'], ['circle', 'Circle at place centre']].map(([v, l]) => (
+            {[['detection', 'A detection I ran'], ['circle', 'A what-if circle']].map(([v, l]) => (
               <button type="button" key={v} role="radio" aria-checked={f.source === v} onClick={() => set('source', v)}
                 className={`min-h-[44px] border px-2 text-sm ${f.source === v ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute'}`}>{l}</button>
             ))}
@@ -145,8 +166,15 @@ export default function ToolForm({ place, onSubmitted, initial }) {
                     <option value="">Choose a detection</option>
                     {dets.data?.items.map((d) => <option key={d.id} value={d.id}>{d.title} · {when(d.created_at)}</option>)}
                   </Select>
-          ) : <Field label="Radius (metres)" type="number" min="100" max="20000" step="100" value={f.radius} onChange={(e) => set('radius', e.target.value)} error={errors.radius} hint="100 to 20,000 m around the place centre." />}
+          ) : (
+            <div className="space-y-2">
+              <Field label="Radius (metres)" type="number" min="100" max="20000" step="100" value={f.radius} onChange={(e) => set('radius', e.target.value)} error={errors.radius} hint={`100 to 20,000 m around ${pins.center ? 'the point you placed' : 'the place centre'}. This is a what-if: the roads inside are treated as flooded.`} />
+              <PinControl label="Circle centre" value={pins.center} active={pick === 'center'} onPick={() => onPick?.('center')} onClear={() => onClearPin?.('center')} fallback="Place centre" />
+            </div>
+          )}
           {errors.detectionId && <p role="alert" className="text-xs text-sev-severe">! {errors.detectionId}</p>}
+          <PinControl label="Routes start at" value={pins.hub} active={pick === 'hub'} onPick={() => onPick?.('hub')} onClear={() => onClearPin?.('hub')} fallback="Nearest dry road to the place centre" />
+          {errors.hub && <p role="alert" className="text-xs text-sev-severe">! {errors.hub}</p>}
           <div>
             <p className="mb-1.5 text-sm text-ivory/80">Facility types</p>
             <div className="flex flex-wrap gap-1.5">
