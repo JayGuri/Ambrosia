@@ -36,6 +36,8 @@ class User(Base):
     usage_count: Mapped[int] = mapped_column(default=0, server_default="0")
     refund_day: Mapped[date | None]  # UTC day refund_count refers to; on the user so deleting analyses can't reset it
     refund_count: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Bumped by password change, reset and "sign out everywhere": every session issued before it stops working.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import secrets
+import smtplib
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
+import jwt
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -15,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.errors import ApiError
-from app.models import User
+from app.models import Analysis, AnalysisFile, User
 from app.security import (
     account_limiter,
     burn_time,
@@ -31,9 +36,11 @@ from app.security import (
     user_dict,
     verify_password,
 )
+from app.services import mail
 from app.services.http import UpstreamError, request_json
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("ambrosia")
 STATE_COOKIE = "ambrosia_oauth_state"
 
 
@@ -66,7 +73,8 @@ class ProfileIn(BaseModel):
 
 @router.get("/providers")
 def providers() -> dict:
-    return {"google": get_settings().google_enabled}
+    s = get_settings()
+    return {"google": s.google_enabled, "password_reset": s.mail_enabled}
 
 
 @router.post("/signup", status_code=201)
@@ -131,6 +139,148 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> dic
 def update_me(body: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     user.name = body.name.strip()
     db.commit()
+    return {"user": user_dict(db, user)}
+
+
+# ── account management ──
+class PasswordIn(BaseModel):
+    current_password: str | None = Field(default=None, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _not_trivial(cls, v: str) -> str:
+        return SignupIn._not_trivial(v)
+
+
+def _revoke_and_reissue(db: Session, user: User, response: Response) -> None:
+    """Every other session ends; this device gets a fresh one."""
+    user.token_version = (user.token_version or 0) + 1
+    db.commit()
+    issue_session(response, user)
+
+
+@router.post("/password")
+def change_password(body: PasswordIn, request: Request, response: Response, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)) -> dict:
+    if user.password_hash:  # Google-only accounts may add a password without one
+        if wait := login_limiter.acquire(f"pw:{user.id}"):
+            raise ApiError(429, "rate_limited", "Too many attempts. Try again later.", headers={"Retry-After": str(wait)})
+        if not body.current_password or not verify_password(body.current_password, user.password_hash):
+            raise ApiError(400, "invalid_credentials", "Current password is incorrect.",
+                           {"fields": {"current_password": "Current password is incorrect."}})
+        login_limiter.release(f"pw:{user.id}")
+    user.password_hash = hash_password(body.new_password)
+    _revoke_and_reissue(db, user, response)
+    return {"user": user_dict(db, user)}
+
+
+@router.post("/logout-all", status_code=204)
+def logout_all(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    user.token_version = (user.token_version or 0) + 1
+    db.commit()
+    resp = Response(status_code=204)
+    clear_session(resp)
+    return resp
+
+
+@router.get("/me/export")
+def export_me(user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    """Everything stored about the account, as JSON. Result files are listed by name (download them per analysis)."""
+    from app.routers.analyses import detail
+    rows = db.scalars(select(Analysis).where(Analysis.user_id == user.id).order_by(Analysis.created_at)).all()
+    files = {aid: names for aid, names in _file_names(db, [a.id for a in rows]).items()}
+    data = {"exported_at": datetime.now(UTC).isoformat(), "account": user_dict(db, user),
+            "analyses": [{**detail(a), "files": files.get(a.id, [])} for a in rows]}
+    return Response(json.dumps(data, indent=2, default=str), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="ambrosia-my-data.json"', "Cache-Control": "no-store"})
+
+
+def _file_names(db: Session, ids: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for aid, name in db.execute(select(AnalysisFile.analysis_id, AnalysisFile.name).where(AnalysisFile.analysis_id.in_(ids))):
+        out.setdefault(aid, []).append(name)
+    return out
+
+
+class DeleteIn(BaseModel):
+    password: str | None = Field(default=None, max_length=128)
+    confirm_email: str | None = Field(default=None, max_length=320)
+
+
+@router.post("/delete-account", status_code=204)
+def delete_account(body: DeleteIn, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    """Deletes the account and every analysis and file. Password accounts confirm with the password, others by
+    typing their email."""
+    if user.password_hash:
+        if wait := login_limiter.acquire(f"del:{user.id}"):
+            raise ApiError(429, "rate_limited", "Too many attempts. Try again later.", headers={"Retry-After": str(wait)})
+        if not body.password or not verify_password(body.password, user.password_hash):
+            raise ApiError(400, "invalid_credentials", "Password is incorrect.",
+                           {"fields": {"password": "Password is incorrect."}})
+    elif (body.confirm_email or "").strip().lower() != user.email:
+        raise ApiError(400, "validation_error", "Type your email address to confirm.",
+                       {"fields": {"confirm_email": "Type your email address to confirm."}})
+    db.delete(user)
+    db.commit()
+    resp = Response(status_code=204)
+    clear_session(resp)
+    return resp
+
+
+class ResetRequestIn(BaseModel):
+    email: EmailStr
+
+
+class ResetConfirmIn(BaseModel):
+    token: str = Field(min_length=20, max_length=1000)
+    new_password: str = Field(min_length=10, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _not_trivial(cls, v: str) -> str:
+        return SignupIn._not_trivial(v)
+
+
+RESET_MINUTES = 60
+
+
+@router.post("/password-reset", status_code=202)
+def request_reset(body: ResetRequestIn, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Always the same answer, so the endpoint can't be used to find out who has an account."""
+    s = get_settings()
+    if not s.mail_enabled:
+        raise ApiError(404, "not_found", "Password reset by email is not available on this server.")
+    if wait := ip_limiter.acquire(f"reset:{client_ip(request)}"):
+        raise ApiError(429, "rate_limited", "Too many requests. Try again later.", headers={"Retry-After": str(wait)})
+    user = db.scalar(select(User).where(User.email == body.email.lower()))
+    if user is not None and user.password_hash:
+        now = datetime.now(UTC)
+        token = jwt.encode({"typ": "reset", "sub": user.id, "tv": user.token_version or 0, "iat": now,
+                            "exp": now + timedelta(minutes=RESET_MINUTES)}, s.jwt_secret, "HS256")
+        link = f"{s.frontend_url.rstrip('/')}/reset-password#token={token}"  # fragment: never sent in Referer or logs
+        try:
+            mail.send(user.email, "Reset your Ambrosia password",
+                      f"Someone asked to reset the password for this Ambrosia account.\n\nSet a new password here "
+                      f"(the link works once, for {RESET_MINUTES} minutes):\n{link}\n\nIf it wasn't you, ignore this email; "
+                      "your password stays the same.")
+        except (OSError, smtplib.SMTPException):
+            log.exception("password reset email failed")
+    return {"status": "sent_if_registered"}
+
+
+@router.post("/password-reset/confirm")
+def confirm_reset(body: ResetConfirmIn, response: Response, db: Session = Depends(get_db)) -> dict:
+    bad = ApiError(400, "invalid_token", "This reset link is invalid or has expired. Ask for a new one.")
+    try:
+        claims = jwt.decode(body.token, get_settings().jwt_secret, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        raise bad from None
+    user = db.get(User, claims.get("sub")) if claims.get("typ") == "reset" else None
+    if user is None or claims.get("tv") != (user.token_version or 0):  # used once: the version bump below voids it
+        raise bad
+    user.password_hash = hash_password(body.new_password)
+    _revoke_and_reissue(db, user, response)
     return {"user": user_dict(db, user)}
 
 

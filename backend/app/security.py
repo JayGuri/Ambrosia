@@ -52,8 +52,8 @@ def burn_time() -> None:
 def issue_session(response: Response, user: User) -> None:
     s = get_settings()
     now = datetime.now(UTC)
-    token = jwt.encode({"typ": "session", "sub": user.id, "iat": now, "exp": now + timedelta(days=s.session_days)},
-                       s.jwt_secret, ALGO)
+    token = jwt.encode({"typ": "session", "sub": user.id, "tv": user.token_version or 0, "iat": now,
+                        "exp": now + timedelta(days=s.session_days)}, s.jwt_secret, ALGO)
     response.set_cookie(COOKIE, token, max_age=s.session_days * 86400, httponly=True, secure=s.secure_cookies,
                         samesite="lax", path="/")
 
@@ -77,7 +77,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if payload.get("typ") != "session":
         raise _unauthorized()
     user = db.get(User, payload.get("sub"))
-    if user is None:
+    if user is None or payload.get("tv", 0) != (user.token_version or 0):  # revoked by a later password change
         raise _unauthorized()
     return user
 

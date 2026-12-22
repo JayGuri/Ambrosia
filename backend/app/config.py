@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
 
+    # Optional: password-reset email. Any SMTP relay works (free tiers: Brevo, Resend, Mailjet). Off when unset.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    mail_from: str = ""
+
     login_max_failures: int = Field(10, ge=1)
     login_window_s: int = 15 * 60
 
@@ -81,6 +88,10 @@ class Settings(BaseSettings):
     @property
     def google_enabled(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.smtp_host and self.mail_from)
 
     @property
     def billing_enabled(self) -> bool:

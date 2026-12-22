@@ -62,7 +62,7 @@ def test_profile_update(authed):
 
 
 def test_google_disabled(client):
-    assert client.get("/api/auth/providers").json() == {"google": False}
+    assert client.get("/api/auth/providers").json() == {"google": False, "password_reset": False}
     assert client.get("/api/auth/google/start", follow_redirects=False).status_code == 503
 
 
