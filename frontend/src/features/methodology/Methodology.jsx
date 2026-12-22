@@ -97,9 +97,10 @@ export default function Methodology() {
         <Sec title="Lifeline access">
           <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains or it stands in the water. The hub is the place centre unless you choose one; if the centre is flooded, routes start from the nearest dry road and the report says how far away that is.</p>
         </Sec>
-        <Sec title="Limitations">
+        <Sec id="limitations" title="Limitations">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">
             <li>Radar can miss floods under dense vegetation or in built-up areas, and can over-report on smooth sand or wet snow.</li>
+            <li>A detection depends on the periods you choose. For Larkana in 2022, a check period of 25 August to 10 September against June found 1,122 km²; 25 August to 20 September against 1 June to 10 July found 277 km², because the water was receding and early-July rain had already wetted the reference. Compare runs that use the same periods.</li>
             <li>“Radar drop” (how much darker flooded ground turned) is a proxy for open, standing water, not a depth in metres.</li>
             <li>The forecast is trained on reported events, which are biased toward populated and well-covered regions.</li>
             <li>The risk score is a transparent index, not a validated loss model.</li>

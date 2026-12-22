@@ -41,6 +41,9 @@ export function buildParams(kind, place, f) {
   }
 }
 
+// Keys a form field displays an error for; any other server error is shown under the Run button.
+const FIELD_KEYS = new Set(['place', 'pre', 'post', 'radius', 'hub', 'types', 'detectionId'])
+
 export function validate(kind, place, f) {
   const e = {}
   if (!place) { e.place = 'Search for and choose a place first.'; return e }
@@ -90,7 +93,11 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
   const [errors, setErrors] = useState({})
   useEffect(() => { if (place?.bbox) setF((x) => ({ ...x, radius: defaultRadius(place.bbox) })) }, [place?.bbox?.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (initial?.kind) { setKind(initial.kind); setF((x) => ({ ...x, source: 'detection', detectionId: initial.detectionId })) } }, [initial])
+  useEffect(() => {
+    if (!initial?.kind) return
+    setKind(initial.kind)
+    setF((x) => (initial.pre ? { ...x, preset: 'custom', pre: initial.pre, post: initial.post } : { ...x, source: 'detection', detectionId: initial.detectionId }))
+  }, [initial])
   const dets = useQuery(() => (kind === 'lifeline' ? analyses.list({ kind: 'detection', status: 'succeeded', limit: 50 }) : Promise.resolve(null)), [kind])
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const win = (w, k) => (e) => set(w, { ...f[w], [k]: e.target.value })
@@ -111,9 +118,12 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
       onSubmitted(analysis)
       useSession.getState().refresh()
     } catch (err) {
-      if (err instanceof ApiError && err.fields) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.split('.').pop(), v])))
+      // Server rejections stay on screen: beside the field they name, or under the Run button. The toast is extra.
+      const mapped = err instanceof ApiError && err.fields
+        ? Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.split('.').pop(), v]).filter(([k]) => FIELD_KEYS.has(k)))
+        : {}
+      setErrors(Object.keys(mapped).length ? mapped : { form: err.message })
       toast(err.message, 'error')
-      if (['quota_exceeded', 'model_unavailable'].includes(err.code)) setErrors({ form: err.message }) // lasting conditions stay inline
     } finally { setBusy(false) }
   }
 
@@ -128,7 +138,6 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
       <div id="tool-panel" role="tabpanel" aria-labelledby={`tool-${kind}`} className="space-y-5">
       <p className="text-sm text-mute">{BLURB[kind]}</p>
       {errors.place && <p role="alert" className="text-sm text-sev-severe">{errors.place}</p>}
-      {errors.form && <p role="alert" className="text-sm text-sev-severe">{errors.form}</p>}
 
       {kind === 'detection' && (
         <fieldset className="space-y-4">
@@ -192,6 +201,7 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
       </div>
       <Button type="submit" loading={busy} disabled={!!blocker} aria-describedby={blocker ? 'run-blocker' : undefined} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
       {blocker && <p id="run-blocker" className="text-center text-xs text-sev-moderate">{blocker}</p>}
+      {errors.form && <p role="alert" className="text-sm text-sev-severe">{errors.form}</p>}
       <Usage />
     </form>
   )

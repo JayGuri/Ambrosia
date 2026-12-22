@@ -22,6 +22,7 @@ export function validateWindows({ pre, post }, today = new Date()) {
     if (!w.start || !w.end) e[k] = 'Choose a start and end date.'
     else if (w.end < w.start) e[k] = 'End must be after start.'
     else if (span(w) < 6 || span(w) > 60) e[k] = 'Each period must be 6 to 60 days.'
+    else if (w.start < '2015-01-01') e[k] = 'Sentinel-1 radar data starts in 2015. Choose later dates.'
   }
   if (!e.pre && !e.post && pre.end >= post.start) e.post = 'The period to check must start after the reference period ends.'
   if (!e.post && post.end > ymd(today)) e.post = 'The period to check cannot end in the future.'

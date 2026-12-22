@@ -55,3 +55,12 @@ describe('pins placed on the globe', () => {
     expect(validate('lifeline', vashi, { ...f, hub: { lat: 19.07, lon: 74 } }).hub).toMatch(/outside Vashi/)
   })
 })
+
+describe('radar date limits', () => {
+  it('refuses periods before Sentinel-1 data exists, as the server does', async () => {
+    const { validateWindows } = await import('../../lib/dates')
+    const e = validateWindows({ pre: { start: '2010-06-01', end: '2010-06-30' }, post: { start: '2010-08-25', end: '2010-09-10' } }, new Date('2026-12-22'))
+    expect(e.pre).toMatch(/starts in 2015/)
+    expect(e.post).toMatch(/starts in 2015/)
+  })
+})

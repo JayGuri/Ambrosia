@@ -55,6 +55,13 @@ export default function Workspace() {
   const [sheetSize, setSheetSize] = useState('half')
   const setSheet = (open) => setSheetSize((x) => (open ? (x === 'min' ? 'half' : x) : 'min'))
   const [preset, setPreset] = useState(null)
+  // The landing page's "Try this run": the same place and periods as the example shown there.
+  useEffect(() => {
+    if (sp.get('example') !== 'larkana-2022') return
+    setPlace({ name: 'Larkana District', bbox: [67.944933, 27.12951, 68.496765, 27.936363], lat: 27.532936, lon: 68.220849 })
+    setPreset({ kind: 'detection', pre: { start: '2022-06-01', end: '2022-06-30' }, post: { start: '2022-08-25', end: '2022-09-10' } })
+    setSp({}, { replace: true })
+  }, [sp, setSp])
   const [recentVersion, setRecentVersion] = useState(0)
   const [pick, setPick] = useState(null) // 'center' | 'hub' while the user is placing a pin on the globe
   const [pins, setPins] = useState({ center: null, hub: null })

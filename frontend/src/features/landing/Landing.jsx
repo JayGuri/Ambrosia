@@ -66,10 +66,12 @@ export default function Landing() {
   useEffect(() => { document.title = 'Ambrosia: flood intelligence' }, [])
   return (
     <div>
-      <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-6 py-5 sm:px-12">
-        <Logo />
-        <nav aria-label="Main" className="flex items-center gap-1 text-sm">
-          <Link className="px-3 py-2 text-mute hover:text-ivory" to="/methodology">Methodology</Link>
+      {/* Phones: compact mark and the account actions only; Methodology is the hero's "How it works" and Plans is below. */}
+      <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 px-4 py-5 sm:px-12">
+        <span className="sm:hidden"><Logo compact /></span>
+        <span className="hidden sm:block"><Logo /></span>
+        <nav aria-label="Main" className="flex items-center gap-1 whitespace-nowrap text-sm">
+          <Link className="hidden px-3 py-2 text-mute hover:text-ivory sm:block" to="/methodology">Methodology</Link>
           <a className="hidden px-3 py-2 text-mute hover:text-ivory sm:block" href="#pricing">Plans</a>
           {status === 'authed'
             ? <LinkButton to="/app" className="ml-2 min-h-[40px]">Open workspace</LinkButton>
@@ -96,7 +98,9 @@ export default function Landing() {
         <section className="mx-auto max-w-6xl px-6 pt-24" aria-labelledby="example">
           <p className="label">A real run</p>
           <h2 id="example" className="display mt-2 max-w-3xl text-4xl sm:text-5xl">Larkana, Sindh: the 2022 floods.</h2>
-          <p className="mt-4 max-w-2xl text-mute">Radar from June 2022 compared with 25 August to 10 September 2022. Six Sentinel-1 scenes on each side, about 45 m pixels. This is the panel the tool produced, unedited.</p>
+          <p className="mt-4 max-w-2xl text-mute">Reference period 1 to 30 June 2022, checked 25 August to 10 September 2022. Six Sentinel-1 scenes on each side, about 45 m pixels. This is the panel the tool produced, unedited.</p>
+          <p className="mt-3 max-w-2xl text-sm text-faint">Results depend on the periods chosen. Run later in September, as the water receded, the same district shows far less flooding. <Link className="text-gold underline-offset-4 hover:underline" to="/methodology#limitations">Why</Link></p>
+          <LinkButton to="/app?example=larkana-2022" variant="ghost" className="mt-5">Try this run</LinkButton>
           <figure className="mt-8">
             <img src="/larkana-2022.webp" width="1080" height="466" loading="lazy" className="w-full border border-hair" alt="Four radar panels of Larkana District: before, after, the change between them, and the detected flood in cyan covering large parts of the plains either side of the Indus." />
             <figcaption className="mt-2 text-xs text-faint">Contains modified Copernicus Sentinel data 2022, processed by Ambrosia.</figcaption>

@@ -66,7 +66,7 @@ def to_place(item: dict[str, Any]) -> dict[str, Any]:
         "lat": float(item["lat"]),
         "lon": float(item["lon"]),
         "bbox": [w, s, e, n],
-        "kind": item.get("addresstype") or item.get("type") or "place",
+        "kind": plain_kind(item.get("addresstype") or item.get("type") or "place"),
         "osm_type": item.get("osm_type"),
         "osm_id": int(item["osm_id"]) if item.get("osm_id") is not None else None,
         "area_km2": area,
@@ -84,7 +84,7 @@ def language(accept_language: str | None) -> str:
 def search(q: str, limit: int = 6, lang: str = "en") -> list[dict[str, Any]]:
     items = _throttled_get("/search", {"q": q, "format": "jsonv2", "limit": limit, "polygon_geojson": 1,
                                        "polygon_threshold": 0.0005, "addressdetails": 0, "accept-language": lang})
-    items.sort(key=rank)
+    items.sort(key=lambda i: rank(i, q))
     return [to_place(i) for i in items]
 
 
@@ -92,14 +92,27 @@ AREA_CLASSES = {"boundary", "place"}
 WATER_CLASSES = {"natural", "waterway", "water", "landuse"}
 
 
-def rank(item: dict[str, Any]) -> tuple:
+def rank(item: dict[str, Any], q: str = "") -> tuple:
     """Places people analyse (admin areas, towns) first, then water bodies and land, then buildings, roads and
-    shops, which match names like "Vashi" but are useless as an area. Within a group, Nominatim's importance
-    (a 1 km² namesake village must not beat a well-known suburb); a real outline breaks ties."""
+    shops, which match names like "Vashi" but are useless as an area. Within a group, a place named exactly what
+    was typed beats a near-miss ("Vashi" over the Uzbek village "Voshi", which ties on importance), then Nominatim's
+    importance; a real outline breaks ties."""
     cat = item.get("category") or item.get("class")
     group = 0 if cat in AREA_CLASSES else 1 if cat in WATER_CLASSES else 2
-    return (group, -round(float(item.get("importance") or 0), 2),
+    exact = bool(q) and (item.get("name") or "").strip().casefold() == q.strip().casefold()
+    return (group, not exact, -round(float(item.get("importance") or 0), 2),
             item.get("geojson", {}).get("type") not in ("Polygon", "MultiPolygon"))
+
+
+# OSM's address types in everyday words. "county" and "state_district" are what most countries call a district.
+PLAIN_KINDS = {"state": "province or state", "state_district": "district", "county": "district",
+               "municipality": "municipality", "city_district": "city district", "borough": "city district",
+               "suburb": "neighbourhood", "quarter": "neighbourhood", "neighbourhood": "neighbourhood",
+               "hamlet": "village", "isolated_dwelling": "village", "region": "region", "province": "province or state"}
+
+
+def plain_kind(kind: str) -> str:
+    return PLAIN_KINDS.get(kind, kind.replace("_", " "))
 
 
 def reverse(lat: float, lon: float, lang: str = "en") -> dict[str, Any] | None:

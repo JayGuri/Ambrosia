@@ -56,7 +56,7 @@ export default function PlaceSearch({ onPick, value }) {
                 <li key={`${p.osm_type}${p.osm_id}${i}`} id={`${id}-o${i}`} role="option" aria-selected={i === hi}
                   onMouseDown={(e) => { e.preventDefault(); pick(p) }} onMouseEnter={() => setHi(i)}
                   className={`cursor-pointer px-3 py-2 ${i === hi ? 'bg-white/10' : ''}`}>
-                  <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-ivory">{p.name}</span><span className="shrink-0 text-xs text-mute"><span className="capitalize">{(p.kind || 'place').replace('_', ' ')}</span>{p.area_km2 ? ` · ${Math.max(1, Math.round(p.area_km2)).toLocaleString()} km²` : ''}</span></div>
+                  <div className="flex items-baseline justify-between gap-2"><span className="min-w-0 truncate text-sm text-ivory">{p.name}{p.display_name?.includes(',') && <span className="text-mute"> · {p.display_name.split(',').pop().trim()}</span>}</span><span className="shrink-0 text-xs text-mute"><span className="capitalize">{(p.kind || 'place').replace('_', ' ')}</span>{p.area_km2 ? ` · ${Math.max(1, Math.round(p.area_km2)).toLocaleString()} km²` : ''}</span></div>
                   <div className="truncate text-xs text-faint">{p.display_name}</div>
                 </li>
               ))}
