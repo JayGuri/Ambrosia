@@ -86,5 +86,8 @@ def test_forecast_end_to_end(authed, served):
 
 def test_forecast_without_model_fails_cleanly(authed, monkeypatch, tmp_path):
     monkeypatch.setattr(predict, "MODEL_PATH", tmp_path / "missing.joblib")
-    a = authed.post("/api/analyses", json={"kind": "forecast", "params": {"place": {"name": "X", "lat": 1, "lon": 2}}})
-    assert a.json()["analysis"]["error"]["code"] == "model_unavailable"
+    before = authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"]
+    r = authed.post("/api/analyses", json={"kind": "forecast", "params": {"place": {"name": "X", "lat": 1, "lon": 2}}})
+    # Refused before queuing: no doomed job, and no quota spent on it.
+    assert r.status_code == 503 and r.json()["error"]["code"] == "model_unavailable"
+    assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == before

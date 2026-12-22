@@ -18,6 +18,7 @@ from app.errors import ApiError
 from app.models import Analysis, AnalysisFile, User
 from app.schemas import KIND_TITLES, AnalysisIn
 from app.security import claim_quota, current_user, daily_limit
+from app.services.forecast import predict
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -46,6 +47,9 @@ def owned(db: Session, user: User, analysis_id: str) -> Analysis:
 
 @router.post("", status_code=202)
 def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    if req.kind == "forecast" and not predict.MODEL_PATH.exists():
+        # Known before queuing: refuse without creating a doomed job or spending the user's quota.
+        raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")
     limit = daily_limit(user)
     if not claim_quota(db, user):
         raise ApiError(429, "quota_exceeded",
