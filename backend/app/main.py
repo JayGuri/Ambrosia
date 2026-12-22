@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import re
 import time
 import uuid
@@ -12,7 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -23,6 +24,8 @@ from app.errors import error_body, install_error_handlers, redact
 from app.routers import analyses, auth, billing, forecast, places
 
 VERSION = "2.0.0"
+# Python 3.12 does not know WebP: the files went out as text/plain, and so were gzipped for nothing.
+mimetypes.add_type("image/webp", ".webp")
 MAX_BODY = 1_000_000
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -88,13 +91,15 @@ class BodyLimit:
             {"type": "http"}, None, send)
 
 
-# Everything the SPA loads: keyless CARTO basemaps, Cesium ion and its Bing imagery (when a token is set), Google
+# Everything the SPA loads: keyless basemaps (NASA GIBS, OpenStreetMap), Cesium ion and its Bing imagery (when a
+# token is set), Google
 # Fonts, Razorpay Checkout. Cesium decodes with WebAssembly in blob workers ('wasm-unsafe-eval', blob: workers).
 # ponytail: 'unsafe-eval' is needed by Knockout inside Cesium's Viewer widgets ((0,eval)("this") at load, bindings via
 # new Function); verified in a browser. Upgrade path: CesiumWidget + named @cesium/engine imports, then drop it.
 # Inline scripts stay blocked, which is what stops injected markup from running. Inline styles are allowed.
 # Scheme-less tile hosts follow the page scheme: Cesium asks Bing for http tiles on an http page, https on https.
-_TILES = "https://*.basemaps.cartocdn.com https://api.cesium.com https://assets.ion.cesium.com *.virtualearth.net"
+_TILES = ("https://tile.openstreetmap.org https://gibs.earthdata.nasa.gov "
+          "https://api.cesium.com https://assets.ion.cesium.com *.virtualearth.net")
 CSP = "; ".join([
     "default-src 'self'",
     "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://checkout.razorpay.com",
@@ -168,6 +173,7 @@ IMMUTABLE = "public, max-age=31536000, immutable"  # Vite's /assets files carry 
 def _mount_spa(app: FastAPI, root: Path, origin: str) -> None:
     """Serve the built frontend; client routes fall back to index.html, with caching suited to each file."""
     app.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+    static = StaticFiles(directory=root)
     html = (root / "index.html").read_text(encoding="utf-8").replace("__ORIGIN__", origin)
 
     @app.middleware("http")
@@ -190,12 +196,15 @@ def _mount_spa(app: FastAPI, root: Path, origin: str) -> None:
         return Response(body, media_type="application/xml")
 
     @app.get("/{path:path}", include_in_schema=False)
-    def spa(path: str):
+    def spa(path: str, request: Request):
         if path.startswith("api/"):
             return JSONResponse(error_body("not_found", "No such endpoint."), status_code=404)
         candidate = (root / path).resolve()
         if path and candidate.is_file() and root.resolve() in candidate.parents:
-            return FileResponse(candidate, headers={"Cache-Control": "public, max-age=86400"})  # Cesium, poster, frames
+            # Cesium, poster, frames: no hash in the name, so check daily; unchanged files answer 304 with no body.
+            response = static.file_response(candidate, candidate.stat(), request.scope)
+            response.headers["Cache-Control"] = "public, max-age=86400"
+            return response
         return Response(html, status_code=200 if SPA_ROUTES.match(path) else 404,
                         media_type="text/html", headers={"Cache-Control": "no-cache"})
 

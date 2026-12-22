@@ -49,6 +49,7 @@ export default function Workspace() {
   const [tab, setTab] = useState('new')
   const [vis, setVis] = useState({})
   const [geo, setGeo] = useState({})
+  const [focus, setFocus] = useState(null) // a facility picked in the panel, for the globe to fly to
   const [geoState, setGeoState] = useState({ error: null })
   const [globeError, setGlobeError] = useState(null)
   // Phone bottom sheet: 'min' (search only), 'half' (default, globe still visible) or 'full'. Desktop ignores it.
@@ -96,7 +97,7 @@ export default function Workspace() {
       ) : (
         <Boundary fallback={(e) => <div className="grid h-full place-items-center p-8"><ErrorState title="The 3D globe stopped working" error={{ message: `The globe hit a problem (${e?.message || e?.name || 'unknown'}). Results are still available in the panel; reload to retry.` }} /></div>}>
         <Suspense fallback={<div className="grid h-full place-items-center text-mute" role="status"><span className="label">Loading globe…</span></div>}>
-          <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} pick={id ? null : pick} pins={id ? null : pins} circle={id ? null : circle}
+          <GlobeStage place={place} analysis={a} geo={geo} vis={vis} onError={setGlobeError} focus={focus} pick={id ? null : pick} pins={id ? null : pins} circle={id ? null : circle}
             onPickPoint={(k, p) => { setPins((x) => ({ ...x, [k]: p })); setPick(null); setSheet(true) }} />
         </Suspense>
         </Boundary>
@@ -110,7 +111,7 @@ export default function Workspace() {
         <div className="shrink-0 p-4 pb-3"><PlaceSearch value={globePlace} onPick={(p) => { setPlace(p); setSheet(true) }} /></div>
         <div className="scroll-y min-h-0 flex-1 px-4 pb-5">
           {id ? (
-            <ResultPanel job={job} geoState={geoState} vis={vis} setVis={setVis} onNew={onNew}
+            <ResultPanel job={job} geoState={geoState} vis={vis} setVis={setVis} onNew={onNew} onFocus={(f) => { setFocus({ lat: f.lat, lon: f.lon }); if (sheetSize === 'full') setSheetSize('half') }}
               onLifeline={(did) => { if (!place) setPlace(placeFromAnalysis(a)); setSp({}); setPreset({ kind: 'lifeline', detectionId: did }); setTab('new') }} />
           ) : (
             <>

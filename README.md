@@ -88,7 +88,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 | `PROXY_HOPS` | `0` | Behind proxies: the client is this many entries from the right of `X-Forwarded-For` (1 on Render and behind Caddy) |
 | `SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD`, `MAIL_FROM` | — | Password-reset emails (the link is hidden when unset) |
 | `VITE_CONTACT_EMAIL` (build) | — | Public contact address: footer, sign-in help when reset by email is off, privacy requests |
-| `VITE_CESIUM_TOKEN` (build) | — | Cesium ion imagery; without it the globe uses keyless CARTO tiles |
+| `VITE_CESIUM_TOKEN` (build) | — | Cesium ion imagery; without it the globe uses keyless NASA GIBS imagery and OpenStreetMap tiles (light use only) |
 
 ## Tests
 

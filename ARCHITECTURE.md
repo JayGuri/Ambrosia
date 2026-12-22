@@ -191,7 +191,7 @@ Login-attempt limiting is in memory, per process (see D5's ceiling); keys are bo
 
 Sessions: HS256 JWT with `typ: "session"` in an httpOnly, SameSite=Lax cookie (Secure in prod). Responses carry
 `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, HSTS in prod, and the app shell (everything
-outside `/api`) a CSP: own origin plus CARTO, Cesium ion/Bing, Google Fonts and Razorpay; no inline scripts;
+outside `/api`) a CSP: own origin plus NASA GIBS, OpenStreetMap tiles, Cesium ion/Bing, Google Fonts and Razorpay; no inline scripts;
 `'unsafe-eval'` only because Cesium's Viewer widgets use Knockout (upgrade path: `CesiumWidget` + `@cesium/engine`).
 Request bodies are capped at 1 MB by a pure-ASGI middleware. The Docker image runs as a non-root user.
 

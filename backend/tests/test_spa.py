@@ -53,7 +53,17 @@ def test_unknown_paths_get_a_real_404_with_the_app_view(spa):
 
 
 def test_other_static_files_cache_for_a_day(spa):
-    assert spa().get("/poster.jpg").headers["cache-control"] == "public, max-age=86400"
+    c = spa()
+    r = c.get("/poster.jpg")
+    assert r.headers["cache-control"] == "public, max-age=86400"
+    again = c.get("/poster.jpg", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and not again.content
+
+
+def test_webp_is_served_as_an_image_and_not_gzipped(spa, tmp_path):
+    (tmp_path / "frame.webp").write_bytes(b"RIFF" + b"\0" * 4000)
+    r = spa().get("/frame.webp", headers={"Accept-Encoding": "gzip"})
+    assert r.headers["content-type"] == "image/webp" and "content-encoding" not in r.headers
 
 
 def test_robots_and_sitemap_use_the_public_origin(spa):

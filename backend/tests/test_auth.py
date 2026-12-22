@@ -224,7 +224,7 @@ def test_spa_is_served_with_a_content_security_policy(tmp_path, monkeypatch):
         page = c.get("/app/analyses/x")  # client route: falls back to the shell
         csp = page.headers["content-security-policy"]
         assert page.status_code == 200 and 'id="root"' in page.text
-        for part in ("default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "basemaps.cartocdn.com",
+        for part in ("default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "tile.openstreetmap.org",
                      "api.cesium.com", "worker-src 'self' blob:"):
             assert part in csp, part
         script_src = next(d for d in csp.split("; ") if d.startswith("script-src"))

@@ -5,6 +5,7 @@ import { useQuery } from '../../lib/useQuery'
 import { ErrorState, LevelBadge, LinkButton, Skeleton } from '../../components/ui'
 import { KIND_LABEL, when } from '../../lib/format'
 import { ReportBody } from './Report'
+import { periodLine } from './runInfo'
 
 /** Read-only report behind an owner's share link. Not indexed: the link is for the people it was sent to. */
 export default function SharedReport() {
@@ -34,7 +35,7 @@ export default function SharedReport() {
           <>
             <p className="border border-hair bg-white/[0.03] px-3 py-2 text-xs text-mute">A read-only report shared by the person who ran it. Figures are as of the run date.</p>
             <header className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p></div>
+              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}</div>
               {a.level && <LevelBadge level={a.level} />}
             </header>
             <ReportBody a={a} fileUrl={(n) => shared.fileUrl(token, n)} />

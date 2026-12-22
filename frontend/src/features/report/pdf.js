@@ -1,5 +1,5 @@
 import { KIND_LABEL, when, fmt, signal, day } from '../../lib/format'
-import { panelKey, runLines, sources } from './runInfo'
+import { panelKey, periodLine, runLines, sources } from './runInfo'
 
 async function imageData(url) {
   try {
@@ -32,7 +32,8 @@ export async function exportPdf(a, fileUrl) {
   }
   para('AMBROSIA  |  Flood intelligence report', 9, 10)
   para(a.title, 20, 4, true)
-  para(`${KIND_LABEL[a.kind]} · ${a.place.name} · ${when(a.created_at)}`, 10, 14)
+  para(`${KIND_LABEL[a.kind]} · ${a.place.name} · ${when(a.created_at)}`, 10, periodLine(a) ? 2 : 14)
+  if (periodLine(a)) para(periodLine(a), 10, 14)
   const b = a.result.briefing
   para(b.headline, 13, 6, true)
   b.bullets.forEach((x) => para(`- ${x}`, 10, 2))

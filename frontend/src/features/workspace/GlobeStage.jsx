@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { analyses } from '../../api/endpoints'
-import { LEVEL_HEX, LEVEL_LABEL } from '../../lib/severity'
+import { LEVEL_HEX, LEVEL_LABEL, STATUS_HEX } from '../../lib/severity'
 import { day, signal } from '../../lib/format'
 
 window.CESIUM_BASE_URL = '/cesium/'
@@ -10,16 +10,26 @@ const TOKEN = import.meta.env.VITE_CESIUM_TOKEN
 // Camera flights honour 'reduce motion': the view jumps instead of flying.
 const fly = (d) => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : d)
 const C = (hex, a = 1) => Cesium.Color.fromCssColorString(hex).withAlpha(a)
-const STATUS_HEX = { accessible: '#5fa777', limited: '#e0be3c', cut_off: '#f05258' }
 
-function baseLayer() {
-  if (TOKEN) { Cesium.Ion.defaultAccessToken = TOKEN; return Cesium.ImageryLayer.fromWorldImagery() }
-  // Keyless: CARTO dark basemap on OpenStreetMap data (attribution required, shown in the credit bar)
-  return new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-    subdomains: ['a', 'b', 'c', 'd'], maximumLevel: 18,
-    credit: new Cesium.Credit('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a>', true),
+// Without a Cesium token: NASA imagery for the whole globe (public domain, stops at level 8), then OpenStreetMap's own
+// tiles once zoomed in to about a district, dimmed to sit under the results. Neither needs a key; both need the credit.
+// ponytail: OSM's volunteer servers are for light use. For a busy site set VITE_CESIUM_TOKEN or a paid tile host.
+function addBasemap(v) {
+  if (TOKEN) return
+  v.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+    url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg',
+    maximumLevel: 8, credit: new Cesium.Credit('Imagery: NASA EOSDIS GIBS', true),
   }))
+  const streets = new Cesium.ImageryLayer(new Cesium.UrlTemplateImageryProvider({
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maximumLevel: 19,
+    credit: new Cesium.Credit('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors', true),
+  }), { minimumTerrainLevel: 8, brightness: 0.42, saturation: 0.35, contrast: 1.15 })
+  v.imageryLayers.add(streets)
+}
+function baseLayer() {
+  if (!TOKEN) return false
+  Cesium.Ion.defaultAccessToken = TOKEN
+  return Cesium.ImageryLayer.fromWorldImagery()
 }
 
 // Frame b in the part of the globe the analysis panel leaves visible: the panel is a bottom sheet (about 42% of
@@ -33,6 +43,23 @@ const rect = (b, pad = 0.25) => {
   if (W < 768) s = n - (n - s) / 0.55 // the phone sheet opens at about 42% of the height
   else w = e - (e - w) * W / (W - 412)
   return Cesium.Rectangle.fromDegrees(w, s, e, n)
+}
+
+// The whole globe, centred and sized for the part of the screen the panel leaves clear (same areas as rect above).
+const wholeGlobe = (v) => {
+  const W = window.innerWidth, H = window.innerHeight, R = 6378137, phone = W < 768
+  const right = phone ? 0 : 206, up = phone ? H * 0.21 : 0 // px from the screen centre to the clear area's centre
+  const focal = Math.max(W, H) / 2 / Math.tan(v.camera.frustum.fov / 2) // Cesium's fov spans the longer side
+  const radius = 0.44 * (phone ? Math.min(W, H * 0.58) : Math.min(W - 412, H))
+  const height = Math.max(2.2e7, R / Math.sin(Math.atan(radius / focal)) - R)
+  const destination = Cesium.Cartesian3.fromDegrees(78, 22, height)
+  const add = (a, x, b, y) => Cesium.Cartesian3.add(Cesium.Cartesian3.multiplyByScalar(a, x, new Cesium.Cartesian3()), Cesium.Cartesian3.multiplyByScalar(b, y, new Cesium.Cartesian3()), new Cesium.Cartesian3())
+  const frame = Cesium.Transforms.eastNorthUpToFixedFrame(destination)
+  const axis = (i) => Cesium.Cartesian3.fromCartesian4(Cesium.Matrix4.getColumn(frame, i, new Cesium.Cartesian4()))
+  const east = axis(0), north = axis(1), down = Cesium.Cartesian3.negate(axis(2), new Cesium.Cartesian3())
+  const l = Math.atan(right / focal), d = Math.atan(up / focal) // turn away from the clear area so the globe moves into it
+  const ahead = add(down, Math.cos(d), north, -Math.sin(d))
+  return { destination, orientation: { direction: add(ahead, Math.cos(l), east, -Math.sin(l)), up: add(north, Math.cos(d), down, Math.sin(d)) } }
 }
 
 /** Declarative globe: props in, Cesium out. The viewer lives for the lifetime of the stage. */
@@ -68,7 +95,7 @@ function describe(e, analysis) {
   return null
 }
 
-export default function GlobeStage({ place, analysis, geo, vis, onError, pick, onPickPoint, pins, circle }) {
+export default function GlobeStage({ place, analysis, geo, vis, onError, focus, pick, onPickPoint, pins, circle }) {
   const el = useRef(null)
   const [tip, setTip] = useState(null)
   const [loading, setLoading] = useState(0)
@@ -94,13 +121,11 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
         selectionIndicator: false, requestRenderMode: false,
       })
     } catch (e) { onError?.(e); return }
+    addBasemap(v)
     v.scene.globe.enableLighting = false
     v.scene.backgroundColor = Cesium.Color.fromCssColorString('#07090e')
     v.scene.skyAtmosphere.brightnessShift = -0.2
-    v.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(78, 22, 2.2e7) })
-    // From md up the panel covers the left 412 px: turn the view so the globe sits centred in the clear area.
-    const W = window.innerWidth, H = window.innerHeight
-    if (W >= 768) v.camera.lookLeft(Math.atan(206 / (Math.max(W, H) / 2 / Math.tan(v.camera.frustum.fov / 2))))
+    v.camera.setView(wholeGlobe(v))
     v.bottomContainer.style.display = 'none' // credits sit behind the "Map credits" button below
     const offTiles = v.scene.globe.tileLoadProgressEvent.addEventListener((n) => setTiles(n))
     const h = new Cesium.ScreenSpaceEventHandler(v.scene.canvas)
@@ -214,6 +239,11 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
 
   useEffect(() => { dyn.current.apply?.() }, [vis, ready])
 
+  // A facility picked in the panel: about 1 km around it, close enough for its name label to show.
+  useEffect(() => {
+    if (ready && focus) viewer.current?.camera.flyTo({ destination: rect([focus.lon - 0.005, focus.lat - 0.005, focus.lon + 0.005, focus.lat + 0.005]), duration: fly(1) })
+  }, [ready, focus])
+
   // Pins the user placed (circle centre, route start) and the circle that will be treated as flooded.
   useEffect(() => {
     const v = viewer.current; if (!ready || !v) return
@@ -226,7 +256,7 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
   }, [ready, pins?.center, pins?.hub, circle?.lat, circle?.lon, circle?.radius]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoom = (f) => { const v = viewer.current; if (!v) return; const hgt = v.camera.positionCartographic.height; f > 0 ? v.camera.zoomIn(hgt * 0.45) : v.camera.zoomOut(hgt * 0.8) }
-  const home = () => viewer.current?.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(78, 22, 2.2e7), duration: fly(1.2) })
+  const home = () => { const v = viewer.current; if (v) v.camera.flyTo({ ...wholeGlobe(v), duration: fly(1.2) }) }
   const target = analysis?.place?.bbox || place?.bbox
   const toTarget = () => target && viewer.current?.camera.flyTo({ destination: rect(target), duration: fly(1.2) })
   const toggleCredits = () => {

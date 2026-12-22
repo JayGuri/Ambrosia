@@ -5,10 +5,11 @@ import { analyses } from '../../api/endpoints'
 import { useQuery } from '../../lib/useQuery'
 import { AnalysisError, Button, LevelBadge, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
-import { KIND_LABEL, day, fmt, signal, when } from '../../lib/format'
+import { KIND_LABEL, day, fmt, ordinal, signal, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
 import { toast } from '../../app/toast'
-import { csvRows, geojsonFile, panelKey, runLines, sources, toCsv } from './runInfo'
+import ReportMap from './ReportMap'
+import { csvRows, geojsonFile, panelKey, periodLine, runLines, sources, toCsv } from './runInfo'
 import { JobProgress } from '../workspace/ResultPanel'
 
 const AX = { stroke: '#76829400', tick: { fill: '#a0aab8', fontSize: 11 }, tickLine: false, axisLine: { stroke: '#ffffff22' } }
@@ -63,7 +64,7 @@ function Forecast({ a }) {
           <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Flood signal (0–100)" stroke="#F2D16D" strokeWidth={2} dot={{ r: 3 }} /></ComposedChart>
       </Chart>
       <Table caption="Daily forecast" head={['Date', 'Flood signal', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), signal(d.probability), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
-      <div><p className="label mb-2">What is driving this</p><Table caption="Forecast drivers" head={['Driver', 'Value', 'Percentile vs. local climate', 'Effect']} rows={r.drivers.map((d) => [d.label, `${fmt(d.value, 2)} ${d.unit}`, `${Math.round(d.percentile)}th`, d.direction === 'up' ? '▲ raises risk' : '▼ lowers risk'])} /></div>
+      <div><p className="label mb-2">What is driving this</p><Table caption="Forecast drivers" head={['Driver', 'Value', 'Percentile vs. local climate', 'Effect']} rows={r.drivers.map((d) => [d.label, `${fmt(d.value, 2)} ${d.unit}`, ordinal(d.percentile), d.direction === 'up' ? '▲ raises risk' : '▼ lowers risk'])} /></div>
     </>
   )
 }
@@ -109,6 +110,7 @@ export function ReportBody({ a, fileUrl }) {
   return (
     <>
       <Briefing b={a.result.briefing} />
+      {gj && <ReportMap a={a} url={fileUrl(gj)} />}
       <Body a={a} fileUrl={fileUrl} />
       <section aria-labelledby="how" className="border border-hair p-4">
         <h2 id="how" className="label">How this was run</h2>
@@ -175,7 +177,7 @@ export default function Report() {
         {a && (
           <>
             <header className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p></div>
+              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}</div>
               <div className="flex flex-wrap items-center gap-2">
                 {a.level && <LevelBadge level={a.level} />}
                 {a.status === 'succeeded' && <Button variant="ghost" loading={busy === 'pdf'} onClick={pdf}>Export PDF</Button>}

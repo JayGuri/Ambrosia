@@ -3,6 +3,8 @@ import { AnalysisError, Button, ErrorState, LevelBadge, LinkButton, Skeleton, St
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
 import { KIND_LABEL, fmt, signal, day } from '../../lib/format'
+import { periodLine } from '../report/runInfo'
+import { STATUS_HEX } from '../../lib/severity'
 import { LIMITS_KM2, bboxKm2 } from './ToolForms'
 
 export const LAYERS = {
@@ -70,7 +72,25 @@ function Layers({ kind, vis, setVis }) {
   )
 }
 
-function Summary({ a, geoState }) {
+/** Cut-off and detour facilities, worst first. Choosing one flies the globe to it. */
+function Affected({ facilities, onFocus }) {
+  const [all, setAll] = useState(false)
+  const rows = facilities.filter((f) => f.status !== 'accessible').sort((x, y) => (x.status === y.status ? x.name.localeCompare(y.name) : x.status === 'cut_off' ? -1 : 1))
+  if (!rows.length) return null
+  return (
+    <div>
+      <p className="label mb-1">Show on the globe</p>
+      <ul>{(all ? rows : rows.slice(0, 5)).map((f) => (
+        <li key={f.id}><button type="button" onClick={() => onFocus(f)} className="flex min-h-[36px] w-full items-center gap-2 text-left text-sm hover:bg-white/5">
+          <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full" style={{ background: STATUS_HEX[f.status] }} /><span className="min-w-0 truncate" title={f.name}>{f.name}</span><span className="ml-auto shrink-0 text-xs text-mute">{f.status === 'cut_off' ? 'cut off' : 'detour'}</span>
+        </button></li>
+      ))}</ul>
+      {rows.length > 5 && <button type="button" className="min-h-[36px] text-sm text-gold hover:underline" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
+    </div>
+  )
+}
+
+function Summary({ a, geoState, onFocus }) {
   const r = a.result
   if (a.kind === 'detection') return (
     <div className="space-y-4">
@@ -114,12 +134,13 @@ function Summary({ a, geoState }) {
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#F2D16D]" />route start</span>
       </p>
+      <Affected facilities={r.facilities} onFocus={onFocus} />
       {geoState.error && <p role="alert" className="text-xs text-sev-severe">Route layers could not load: {geoState.error.message}</p>}
     </div>
   )
 }
 
-export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifeline }) {
+export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifeline, onFocus }) {
   const { analysis: a, error, loading, retry, cancel, reconnecting, lastOk } = job
   const head = useRef(null)
   const was = useRef(a?.status)
@@ -130,13 +151,13 @@ export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifel
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 ref={head} tabIndex={-1} className="display mt-1 text-2xl leading-tight outline-none">{a.title}</h2></div>
+        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 ref={head} tabIndex={-1} className="display mt-1 text-2xl leading-tight outline-none">{a.title}</h2>{periodLine(a) && <p className="mt-1 text-xs text-mute">{periodLine(a)}</p>}</div>
         <Button variant="quiet" className="min-h-[36px] shrink-0 px-2" onClick={onNew}>New analysis</Button>
       </div>
       {a.status !== 'succeeded' && <JobProgress a={a} onRetry={onNew} onCancel={a.status === 'queued' || a.status === 'running' ? cancel : null} reconnecting={reconnecting} lastOk={lastOk} />}
       {a.status === 'succeeded' && a.result && (
         <>
-          <Summary a={a} geoState={geoState} />
+          <Summary a={a} geoState={geoState} onFocus={onFocus} />
           <Briefing b={a.result.briefing} />
           <Layers kind={a.kind} vis={vis} setVis={setVis} />
           <div className="flex flex-wrap gap-2">
