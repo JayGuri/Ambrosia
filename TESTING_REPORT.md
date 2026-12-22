@@ -48,6 +48,9 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 | Lifeline, Vashi, default circle | 48 facilities: 20 accessible, 3 limited, 25 cut off; 61 km of road closed; hub moved 1.1 km to dry road and marked on the globe |
 | Lifeline from a deep-linked detection | Place and outline carried over |
 | Forecast without a model | Inline "model unavailable" message on the form, quota unchanged |
+| Forecast, Vashi, 22 Dec 2026, trained model | Succeeded: peak signal 8 % (none) on all 7 days, 0 mm rain forecast; drivers and briefing rendered |
+| Model evaluation (grouped CV by event, 5,226 samples) | ROC-AUC 0.733, PR-AUC 0.517; 3-day rain alone 0.706 / 0.462; Brier 0.169 vs 0.196 base rate; overconfident above 0.8 (see `backend/ml/MODEL_CARD.md`) |
+| Methodology page | Shows the served card: metrics, baseline, held-out calibration table, limitations |
 | Restart of the backend while signed in | "Can't be reached" with retry, no sign-out |
 | Production build with CSP (landing, signup, workspace with ion imagery, report, PDF export) | 0 console messages |
 | Docker image | Health (db ok), SPA root and deep link 200, signup 201, HSTS and X-Frame-Options present, runs as uid 10001 |
@@ -56,7 +59,6 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 
 ## Not verified
 
-- **Forecast against a trained model, live.** The training set is still being built.
 - **CI.** It has never run, because nothing has been pushed.
 - **Lighthouse scores.** Not measured.
 - **A live E2E journey spec.** The journey was walked by hand, not scripted.

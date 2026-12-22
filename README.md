@@ -19,6 +19,7 @@ Run against live data during development (details in [TESTING_REPORT.md](TESTING
 
 - **Detection, Larkana District (Sindh), 2022 monsoon floods:** 1,121.6 km² newly flooded (23.1 % of observed land), severe, high confidence, Otsu split at −3.17 dB. On a smaller Larkana box, 2022 gives 369 km² while the dry 2021 season gives 0.07 km² (none).
 - **Risk, Kolhapur District (Maharashtra), clipped to the district outline:** Shirol ranks first, the taluka worst hit in the 2019 floods. Risk on Larkana District also reports how much of each taluka was flooded in the user's own 2022 detection.
+- **Forecast model, 1,400 GDACS events, held-out events:** ROC-AUC 0.733, PR-AUC 0.517 (3-day rain alone: 0.706 / 0.462). A modest gain over the obvious rule, stated as such.
 - **Lifeline, Vashi (Navi Mumbai), 1.1 km flood circle:** 25 of 48 hospitals and schools cut off, 3 need detours; the route start moves to the nearest dry road.
 
 ## Quick start
@@ -51,15 +52,15 @@ No keys are needed: every data source is open. Without `JWT_SECRET`, dev uses an
 
 ### Train the forecast model
 
-The forecast needs a model trained on real events. Until one exists, the API answers `503 model_unavailable` and spends no quota.
+The repository ships a model trained on 1,400 GDACS flood events (ROC-AUC 0.733 vs 0.706 for 3-day rain alone; see [backend/ml/MODEL_CARD.md](backend/ml/MODEL_CARD.md)) and the dataset it was trained on, so `python -m ml.train` reproduces it. Without a model the API answers `503 model_unavailable` and spends no quota.
 
 ```bash
 cd backend
-python -m ml.build_dataset --events 900   # GDACS events + Open-Meteo history; resumable, cached, stops at the daily quota
+python -m ml.build_dataset --events 1400  # GDACS events + Open-Meteo history; resumable, cached, stops at the daily quota
 python -m ml.train                        # grouped 5-fold CV by event, isotonic calibration, baselines
 ```
 
-`ml/train.py` writes `ml/artifacts/forecast_model.joblib` and `model_card.json` (served at `/api/forecast/model` and on the Methodology page). Building the dataset makes thousands of Open-Meteo calls and respects the free tier (≈ 4,500 units/hour, 10,000/day); a 900-event build takes more than a day of quota and resumes where it stopped.
+`ml/train.py` writes `ml/artifacts/forecast_model.joblib` and `model_card.json` (served at `/api/forecast/model` and on the Methodology page). Building the dataset makes thousands of Open-Meteo calls and respects the free tier (≈ 4,500 units/hour, 10,000/day); the 1,400-event build used about 30,000 units over several days and resumes where it stopped.
 
 ## Configuration
 

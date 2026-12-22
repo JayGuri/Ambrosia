@@ -73,7 +73,6 @@ All fixed with tests where the logic allowed.
 
 ## Open
 
-- Forecast model: the dataset build has gathered 400 GDACS events. Open-Meteo's free daily quota limits the rate. Training and `MODEL_CARD.md` follow when it finishes.
 - CI has not run: it needs a push, which waits for the owner.
 - Legacy directories (`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json`) are kept until the owner approves removal. The Mongo → SQL user migration is not built.
 - A live E2E journey spec.
