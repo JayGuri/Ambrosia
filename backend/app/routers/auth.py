@@ -165,7 +165,7 @@ def google_callback(request: Request, code: str = "", state: str = "", db: Sessi
             "code": code, "client_id": s.google_client_id, "client_secret": s.google_client_secret,
             "redirect_uri": _redirect_uri(), "grant_type": "authorization_code"})
         info = request_json("GET", "https://openidconnect.googleapis.com/v1/userinfo", service="Google", retries=1,
-                            params={"access_token": tok["access_token"]})
+                            headers={"Authorization": f"Bearer {tok['access_token']}"})
     except (UpstreamError, KeyError):
         return fail
     if not info.get("email") or not info.get("email_verified"):

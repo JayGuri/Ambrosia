@@ -51,6 +51,7 @@ def request_json(
     params: dict[str, Any] | None = None,
     json_body: Any = None,
     data: Any = None,
+    headers: dict[str, str] | None = None,
     cache_dir: Path | None = None,
     retries: int = 3,
     timeout: float | None = None,
@@ -58,6 +59,7 @@ def request_json(
     """Return decoded JSON, retrying 429/5xx/network errors with exponential backoff.
 
     Raises UpstreamError (code `upstream_unavailable`) when the service cannot answer.
+    `headers` carry credentials: they never enter the cache key, and URLs (which httpx logs) never should.
     """
     key = json.dumps([method, url, params, json_body, data], sort_keys=True, default=str)
     if cache_dir is not None:
@@ -68,7 +70,7 @@ def request_json(
     last = "no response"
     for attempt in range(retries + 1):
         try:
-            resp = _client.request(method, url, params=params, json=json_body, data=data,
+            resp = _client.request(method, url, params=params, json=json_body, data=data, headers=headers,
                                    timeout=timeout if timeout is not None else httpx.USE_CLIENT_DEFAULT)
         except httpx.HTTPError as exc:
             last = type(exc).__name__
