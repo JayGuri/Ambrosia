@@ -19,7 +19,7 @@ const useReduced = () => {
 
 const TOOLS = [
   { t: 'Flood detection', d: 'Compares Sentinel-1 radar from two date windows and outlines newly inundated land, with area, depth class and a confidence rating.' },
-  { t: 'Flood forecast', d: 'A calibrated 7-day flood probability for any point, from a model trained on real flood events and scored against simple baselines.' },
+  { t: 'Flood forecast', d: 'A 7-day flood outlook for any point: how closely each day matches the onset of past floods, from a model trained on real flood events and scored against simple baselines.' },
   { t: 'District risk', d: 'Ranks sub-districts by hazard, exposure and vulnerability, with the plain-English drivers behind each score.' },
   { t: 'Lifeline access', d: 'Routes from a hub to hospitals, schools and shelters before and during a flood, and flags the ones that are cut off.' },
 ]

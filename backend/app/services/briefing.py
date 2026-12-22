@@ -13,6 +13,11 @@ def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
 PLURAL = {"police": "police stations"}
 
 
+def _ordinal(p: float) -> str:
+    n = round(p)
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
 def _names(items: list[dict], n: int = 4) -> str:
     """First n names as a sentence end; names that already end in a period ("Pvt. Ltd.") don't get a second one."""
     return ", ".join(f["name"] for f in items[:n]).rstrip(".") + ("…" if len(items) > n else ".")
@@ -123,8 +128,8 @@ def forecast(place: str, result: dict) -> dict[str, Any]:
     bullets = [f"Wettest 3-day spell: {wettest['precip_72h_mm']:.0f} mm by {wettest['date']}."]
     for drv in result["drivers"][:3]:
         verb = "raises" if drv["direction"] == "up" else "lowers"
-        bullets.append(f"{drv['label']} ({drv['value']:g} {drv['unit']}, higher than {drv['percentile']:.0f}% of "
-                       f"normal conditions) {verb} the signal.")
+        bullets.append(f"{drv['label']} ({drv['value']:g} {drv['unit']}, {_ordinal(drv['percentile'])} percentile of "
+                       f"non-flood days) {verb} the signal.")
     river = result["river"]
     if river["has_river"]:
         top = max((d for d in days if d["discharge_ratio"] is not None), key=lambda d: d["discharge_ratio"], default=None)

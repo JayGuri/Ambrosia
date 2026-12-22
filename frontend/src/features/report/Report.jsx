@@ -50,12 +50,12 @@ function Forecast({ a }) {
   const data = r.days.map((d) => ({ ...d, label: day(d.date), p: +(d.probability * 100).toFixed(1) }))
   return (
     <>
-      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Peak probability" value={pct(r.peak.probability)} /><Stat label="Peak day" value={day(r.peak.date)} /><Stat label="Model ROC-AUC" value={fmt(r.model.roc_auc, 2)} /><Stat label="River gauge" value={r.river.has_river ? 'Nearby' : 'None'} /></div>
-      <Chart title="Flood probability and rainfall by day" desc="Bars show rain in millimetres; the line shows calibrated flood probability.">
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Peak flood signal" value={pct(r.peak.probability)} /><Stat label="Peak day" value={day(r.peak.date)} /><Stat label="Model ROC-AUC" value={fmt(r.model.roc_auc, 2)} /><Stat label="River gauge" value={r.river.has_river ? 'Nearby' : 'None'} /></div>
+      <Chart title="Flood signal and rainfall by day" desc="Bars show rain in millimetres; the line shows how closely each day matches the onset of past reported floods (not the chance of a flood).">
         <ComposedChart data={data}><CartesianGrid stroke="#ffffff10" vertical={false} /><XAxis dataKey="label" {...AX} /><YAxis yAxisId="l" domain={[0, 100]} unit="%" {...AX} /><YAxis yAxisId="r" orientation="right" unit="mm" {...AX} /><Tooltip {...TT} />
           <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Probability %" stroke="#F2D16D" strokeWidth={2} dot={{ r: 3 }} /></ComposedChart>
       </Chart>
-      <Table caption="Daily forecast" head={['Date', 'Probability', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), pct(d.probability, 1), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
+      <Table caption="Daily forecast" head={['Date', 'Flood signal', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), pct(d.probability, 1), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
       <div><p className="label mb-2">What is driving this</p><Table caption="Forecast drivers" head={['Driver', 'Value', 'Percentile vs. local climate', 'Effect']} rows={r.drivers.map((d) => [d.label, `${fmt(d.value, 2)} ${d.unit}`, `${Math.round(d.percentile)}th`, d.direction === 'up' ? '▲ raises risk' : '▼ lowers risk'])} /></div>
     </>
   )
