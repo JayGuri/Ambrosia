@@ -37,6 +37,21 @@ SELECTORS = {
     "shelter": ['["social_facility"="shelter"]', '["emergency"="assembly_point"]'],
 }
 LIMITED_DETOUR = 1.2
+
+
+def level_for(summary: dict, scenario: bool = False) -> str:
+    """Severity grows with the share of facilities cut off, so one school out of 48 is not "high".
+    A drawn circle is a what-if, not an observed flood: it gets no severity."""
+    if scenario:
+        return "scenario"
+    total, cut, lim = summary["total"] or 1, summary["cut_off"], summary["limited"]
+    if not cut and not lim:
+        return "none"
+    if cut / total >= 0.3:
+        return "severe"
+    if cut / total >= 0.1:
+        return "high"
+    return "moderate" if cut or lim / total >= 0.2 else "low"
 MAX_SNAP_M = 1500
 MAX_FACILITIES = 300
 MAX_ROUTES = 80
@@ -276,11 +291,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
               "flood_source": fl["source"],
               "briefing": briefing.lifeline(briefing.where(params["place"]), summary, results, params["facility_types"],
                                             caveats, scenario_km=fl["radius_m"] / 1000 if fl["source"] == "circle" else None)}
-    # A drawn circle is a what-if, not an observed flood: it gets no severity.
-    level = "scenario" if fl["source"] == "circle" else \
-        "none" if not summary["cut_off"] and not summary["limited"] else \
-        "severe" if summary["cut_off"] / summary["total"] >= 0.3 else \
-        "high" if summary["cut_off"] else "moderate" if summary["limited"] / summary["total"] >= 0.2 else "low"
+    level = level_for(summary, scenario=fl["source"] == "circle")
     files = {"lifeline.geojson": (json.dumps({"type": "FeatureCollection", "features": features},
                                              separators=(",", ":")).encode(), "application/geo+json")}
     return jobs.JobOutput(result=result, headline=result["briefing"]["headline"], level=level, files=files)

@@ -199,3 +199,14 @@ def test_overpass_keeps_cycling_mirrors_within_its_budget(monkeypatch):
     with pytest.raises(UpstreamError):
         osm.overpass("q", budget=60)
     assert clock[0] <= 60
+
+
+def test_lifeline_level_grows_with_the_share_cut_off():
+    from app.services.lifeline import level_for
+    s = lambda cut, lim, total=48: {"total": total, "cut_off": cut, "limited": lim}  # noqa: E731
+    assert level_for(s(0, 0)) == "none"
+    assert level_for(s(1, 0)) == "moderate"   # one school of 48 is not "high"
+    assert level_for(s(5, 0)) == "high"       # >= 10%
+    assert level_for(s(15, 0)) == "severe"    # >= 30%
+    assert level_for(s(0, 10)) == "moderate" and level_for(s(0, 3)) == "low"
+    assert level_for(s(15, 0), scenario=True) == "scenario"

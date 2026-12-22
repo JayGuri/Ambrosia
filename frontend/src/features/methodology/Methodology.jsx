@@ -46,7 +46,7 @@ export default function Methodology() {
                 <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Flood detection</td><td className="pr-4">Share of the observed land that is newly under water</td><td>none below 0.5 km² or 0.2%; low under 2%; moderate under 8%; high under 20%; severe from 20%</td></tr>
                 <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Flood forecast</td><td className="pr-4">Flood signal out of 100 for each day</td><td>none under 20; low under 40; moderate under 60; high under 80; severe from 80</td></tr>
                 <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">District risk</td><td className="pr-4">Score out of 100, of which a part comes from forecast rain</td><td>none under 15; low under 35; moderate under 55; high under 75; severe from 75</td></tr>
-                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Lifeline access</td><td className="pr-4">Facilities cut off or on a detour of 20% or more</td><td>none if every facility is reached as usual; high if any is cut off; moderate if a fifth or more are on detours; low otherwise. A what-if circle is labelled Scenario instead.</td></tr>
+                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Lifeline access</td><td className="pr-4">Facilities cut off or on a detour of 20% or more</td><td>none if every facility is reached as usual; severe if 30% or more are cut off; high from 10%; moderate if any is cut off or a fifth or more are on detours; low otherwise. A what-if circle is labelled Scenario instead.</td></tr>
               </tbody>
             </table>
           </div>
