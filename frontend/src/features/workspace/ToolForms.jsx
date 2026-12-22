@@ -81,7 +81,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
     } catch (err) {
       if (err instanceof ApiError && err.fields) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.split('.').pop(), v])))
       toast(err.message, 'error')
-      if (err.code === 'quota_exceeded') setErrors({ form: err.message })
+      if (['quota_exceeded', 'model_unavailable'].includes(err.code)) setErrors({ form: err.message }) // lasting conditions stay inline
     } finally { setBusy(false) }
   }
 
