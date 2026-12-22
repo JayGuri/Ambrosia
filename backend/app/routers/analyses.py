@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import secrets
 import threading
 from datetime import UTC, datetime
@@ -194,9 +195,25 @@ def _shared(db: Session, token: str) -> Analysis:
     return a
 
 
+def public_detail(a: Analysis) -> dict:
+    """What a link reader sees: this analysis only. References to the owner's other analyses (the earlier detection
+    a run was compared with, the detection a lifeline or risk run used) are removed with any text built from them."""
+    d = copy.deepcopy(detail(a, owner=False))
+    r, p = d.get("result") or {}, d.get("params") or {}
+    if r.get("comparison"):
+        r["comparison"] = None
+        if r.get("briefing"):
+            r["briefing"]["bullets"] = [b for b in r["briefing"]["bullets"] if "your previous detection" not in b]
+    if isinstance(r.get("flood_source"), dict):
+        r["flood_source"].pop("analysis_id", None)
+    if isinstance(p.get("flood"), dict):
+        p["flood"].pop("analysis_id", None)
+    return d
+
+
 @shared_router.get("/{token}")
 def shared_get(token: str, db: Session = Depends(get_db)) -> dict:
-    return {"analysis": detail(_shared(db, token), owner=False)}
+    return {"analysis": public_detail(_shared(db, token))}
 
 
 @shared_router.get("/{token}/files/{name}")

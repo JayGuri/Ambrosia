@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -11,6 +12,11 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 log = logging.getLogger(__name__)
+
+
+def redact(path: str) -> str:
+    """Share-link tokens are bearer secrets: keep them out of logs."""
+    return re.sub(r"^/api/shared/[^/]+", "/api/shared/***", path)
 
 
 class AnalysisError(Exception):
@@ -70,5 +76,5 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
-        log.exception("unhandled error on %s %s", request.method, request.url.path)
+        log.exception("unhandled error on %s %s", request.method, redact(request.url.path))
         return JSONResponse(error_body("internal", "Something went wrong on our side."), status_code=500)

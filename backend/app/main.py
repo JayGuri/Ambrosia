@@ -17,7 +17,7 @@ from sqlalchemy import text
 from app import jobs
 from app.config import BACKEND_DIR, get_settings
 from app.db import engine
-from app.errors import error_body, install_error_handlers
+from app.errors import error_body, install_error_handlers, redact
 from app.routers import analyses, auth, billing, forecast, places
 
 VERSION = "2.0.0"
@@ -133,7 +133,7 @@ def create_app() -> FastAPI:
         if not request.url.path.startswith("/api"):  # the app shell and its assets; /api/docs uses a CDN
             response.headers["Content-Security-Policy"] = CSP
         if request.url.path.startswith("/api") and request.url.path != "/api/health":
-            log.info("%s %s %s %.0fms rid=%s", request.method, request.url.path, response.status_code, ms, rid)
+            log.info("%s %s %s %.0fms rid=%s", request.method, redact(request.url.path), response.status_code, ms, rid)
         return response
 
     @app.get("/api/health", tags=["meta"])

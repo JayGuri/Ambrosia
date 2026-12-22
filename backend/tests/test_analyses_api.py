@@ -309,3 +309,20 @@ def test_archive_search_matches_title_and_place(authed, fake_runner):
     authed.post("/api/analyses", json=detection_payload())
     assert len(authed.get("/api/analyses", params={"q": "larkana"}).json()["items"]) == 1
     assert authed.get("/api/analyses", params={"q": "100%_"}).json()["items"] == []  # wildcards are literal
+
+
+def test_shared_view_drops_links_to_other_analyses(authed, monkeypatch):
+    from app.errors import redact
+    from app.models import Analysis
+    from app.routers.analyses import public_detail
+    a = Analysis(id="x" * 36, user_id="u", kind="lifeline", title="t", place_name="p", lat=0, lon=0, status="succeeded",
+                 params={"flood": {"source": "detection", "analysis_id": "secret-id"}},
+                 result={"comparison": {"previous_id": "other-id", "change_pct": 5},
+                         "flood_source": {"analysis_id": "other-id", "post_end": "2022-09-01"},
+                         "briefing": {"headline": "h", "bullets": ["kept", "That is 5% more flooding than your previous detection"]}})
+    d = public_detail(a)
+    assert "secret-id" not in str(d) and "other-id" not in str(d) and "share_token" not in d
+    assert d["result"]["briefing"]["bullets"] == ["kept"] and d["result"]["flood_source"]["post_end"] == "2022-09-01"
+    assert a.result["comparison"]  # the stored analysis is untouched
+    assert redact("/api/shared/abcDEF123_-xyz/files/flood.geojson") == "/api/shared/***/files/flood.geojson"
+    assert redact("/api/analyses/1") == "/api/analyses/1"
