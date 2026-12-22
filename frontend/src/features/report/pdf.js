@@ -1,5 +1,5 @@
 import { KIND_LABEL, when, fmt, signal, day } from '../../lib/format'
-import { runLines, sources } from './runInfo'
+import { panelKey, runLines, sources } from './runInfo'
 
 async function imageData(url) {
   try {
@@ -41,6 +41,9 @@ export async function exportPdf(a, fileUrl) {
   if (a.kind === 'detection') {
     const img = await imageData(fileUrl(a.result.panel_file))
     if (img) { y += 10; const h = (W - 2 * M) * 0.5; if (y + h > 800) { doc.addPage(); y = M } doc.addImage(img, 'PNG', M, y, W - 2 * M, h, undefined, 'FAST'); y += h + 10 }
+    panelKey(a.place?.bbox || a.result.overlay.bbox).forEach((x) => para(x, 8, 1))
+    const patches = a.result.patches || []
+    if (patches.length) { y += 8; para('Largest flooded patches', 12, 4, true); patches.slice(0, 15).forEach((p) => para(`${p.id}. ${fmt(p.area_km2, 2)} km² at ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)} (${p.level})`, 9, 1)) }
   }
   if (b.caveats?.length) { y += 8; para('Caveats', 12, 4, true); b.caveats.forEach((x) => para(`- ${x}`, 9, 2)) }
   y += 8; para('How this was run', 12, 4, true); runLines(a).forEach(([k, v]) => para(`${k}: ${v}`, 9, 1))

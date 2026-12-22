@@ -31,6 +31,9 @@ services:
       # Optional. Render passes environment variables to the Docker build as build args.
       - key: VITE_CESIUM_TOKEN
         sync: false
+      # Optional: a public contact address for the footer and sign-in help (strongly suggested without SMTP).
+      - key: VITE_CONTACT_EMAIL
+        sync: false
       # Optional: password-reset emails (any SMTP provider's free tier works; see backend/.env.example).
       - key: SMTP_HOST
         sync: false

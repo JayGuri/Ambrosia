@@ -9,6 +9,8 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 # Public, domain-restricted browser token (it ships inside the JS bundle); build stage only.
 ARG VITE_CESIUM_TOKEN=""
+# Optional public contact address shown in the footer and on sign-in (Render passes env vars as build args).
+ARG VITE_CONTACT_EMAIL=""
 RUN npm run build
 
 FROM python:3.12-slim

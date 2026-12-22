@@ -2,8 +2,7 @@ import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Logo } from '../../components/ui'
 
-// Set VITE_CONTACT_EMAIL at build time to publish a contact address for privacy requests.
-const CONTACT = import.meta.env.VITE_CONTACT_EMAIL
+import { CONTACT_EMAIL as CONTACT } from '../../lib/format'
 const UPDATED = '22 December 2026'
 
 const Page = ({ title, children }) => {

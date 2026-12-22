@@ -84,10 +84,17 @@ def read(href: str, grid: Grid, *, resampling: Resampling = Resampling.average,
     """Warp one band of a (remote) raster onto `grid` as float32 with NaN where there is no data."""
     try:
         level = None
-        if overviews:
+        # Summed layers (population counts) must read every source pixel; an averaged overview would undercount.
+        if overviews and resampling != Resampling.sum:
             with rasterio.open(href) as src:
-                if src.crs and src.crs.is_projected and src.crs.linear_units in ("metre", "meter"):
-                    level = overview_level(src.res[0], src.overviews(band), grid.resolution_m)
+                if src.crs and src.crs.is_geographic:
+                    src_m = src.res[1] * M_PER_DEG
+                elif src.crs and src.crs.linear_units in ("metre", "meter"):
+                    src_m = src.res[0]
+                else:
+                    src_m = None
+                if src_m:
+                    level = overview_level(src_m, src.overviews(band), grid.resolution_m)
         with rasterio.open(href, **({"overview_level": level} if level is not None else {})) as src:
             src_nodata = nodata if nodata is not None else src.nodata
             with WarpedVRT(src, crs="EPSG:4326", transform=grid.transform, width=grid.width, height=grid.height,

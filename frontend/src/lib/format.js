@@ -9,3 +9,6 @@ export const ymd = (d) => { const x = new Date(d); return `${x.getFullYear()}-${
 export const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 export const KIND_LABEL = { detection: 'Flood detection', forecast: 'Flood forecast', risk: 'District risk', lifeline: 'Lifeline access' }
 export const STATUS_LABEL = { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', cancelled: 'Cancelled' }
+
+// Set VITE_CONTACT_EMAIL at build time to publish a contact address (footer, sign-in help, privacy requests).
+export const CONTACT_EMAIL = import.meta.env.VITE_CONTACT_EMAIL || ''

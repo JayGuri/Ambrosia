@@ -3,6 +3,7 @@ import * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { analyses } from '../../api/endpoints'
 import { LEVEL_HEX, LEVEL_LABEL } from '../../lib/severity'
+import { day, signal } from '../../lib/format'
 
 window.CESIUM_BASE_URL = '/cesium/'
 const TOKEN = import.meta.env.VITE_CESIUM_TOKEN
@@ -34,19 +35,11 @@ const rect = (b, pad = 0.25) => {
   return Cesium.Rectangle.fromDegrees(w, s, e, n)
 }
 
-function sparkCanvas(days) {
-  const c = document.createElement('canvas'); c.width = 112; c.height = 64
-  const g = c.getContext('2d')
-  g.fillStyle = 'rgba(7,9,14,.85)'; g.fillRect(0, 0, 112, 64); g.strokeStyle = 'rgba(242,209,109,.8)'; g.strokeRect(.5, .5, 111, 63)
-  days.forEach((d, i) => { const h = Math.max(2, d.probability * 48); g.fillStyle = LEVEL_HEX[d.level] || '#888'; g.fillRect(8 + i * 14, 56 - h, 9, h) })
-  return c
-}
-
 /** Declarative globe: props in, Cesium out. The viewer lives for the lifetime of the stage. */
 const LEGEND = {
   detection: [['overlay', [['#4fb8ff', 'Newly flooded (radar)']]], ['polygons', [['#4fb8ff', 'Flood outlines', 'line']]]],
   risk: [['districts', ['severe', 'high', 'moderate', 'low', 'none'].map((l) => [LEVEL_HEX[l], l === 'none' ? 'Very low risk' : `${LEVEL_LABEL[l]} risk`])]],
-  lifeline: [['flood', [['#4fb8ff', 'Flood area']]], ['blocked_road', [['#f05258', 'Closed road', 'line']]], ['route_baseline', [['#a0aab8', 'Normal route', 'dash']]], ['route_crisis', [['#F2D16D', 'Route with roads closed', 'line']]],
+  lifeline: [['flood', [['#4fb8ff', 'Flooded area (or what-if circle)']]], ['blocked_road', [['#f05258', 'Closed road', 'line']]], ['route_baseline', [['#a0aab8', 'Normal route', 'dash']]], ['route_crisis', [['#F2D16D', 'Route with roads closed', 'line']]],
     ['facility', [[STATUS_HEX.accessible, 'Reachable'], [STATUS_HEX.limited, 'Long detour'], [STATUS_HEX.cut_off, 'Cut off']]]],
   forecast: [['marker', ['severe', 'high', 'moderate', 'low', 'none'].map((l) => [LEVEL_HEX[l], l === 'none' ? 'No signal' : `${LEVEL_LABEL[l]} signal`])]],
 }
@@ -201,7 +194,8 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
       const e = v.entities.add({
         position: Cesium.Cartesian3.fromDegrees(analysis.place.lon, analysis.place.lat),
         point: { pixelSize: 12, color: C(LEVEL_HEX[r.peak.level]), outlineColor: C('#07090e'), outlineWidth: 3, disableDepthTestDistance: Number.POSITIVE_INFINITY },
-        billboard: { image: sparkCanvas(r.days), pixelOffset: new Cesium.Cartesian2(0, -50), disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        // Readable at any zoom; the day-by-day bars are in the panel.
+        label: { text: `Highest flood signal ${signal(r.peak.probability)}, ${day(r.peak.date)}`, font: '13px DM Sans', fillColor: C('#F0EADC'), showBackground: true, backgroundColor: C('#07090e', 0.9), backgroundPadding: new Cesium.Cartesian2(8, 5), pixelOffset: new Cesium.Cartesian2(0, -26), disableDepthTestDistance: Number.POSITIVE_INFINITY },
       })
       e.__tag = 'marker'; d.ents.push(e)
     }
@@ -262,7 +256,7 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
             <p className="mt-2 text-[11px] leading-snug text-faint">Basemap shows today’s map or imagery, not the analysis period.</p>
           </div>
         )}
-        <button type="button" className="text-[11px] text-faint underline hover:text-ivory" aria-expanded={credits} onClick={toggleCredits}>{credits ? 'Hide map credits' : 'Map credits'}</button>
+        <button type="button" className="bg-ink/85 px-2 py-1 text-[11px] text-mute underline hover:text-ivory" aria-expanded={credits} onClick={toggleCredits}>{credits ? 'Hide map credits' : 'Map credits'}</button>
       </div>
       <button type="button" className="absolute left-3 top-3 z-[5] bg-ink/80 px-2 py-1 text-[11px] text-faint underline md:hidden" aria-expanded={credits} onClick={toggleCredits}>{credits ? 'Hide map credits' : 'Map credits'}</button>
     </div>

@@ -26,6 +26,7 @@ from shapely.geometry import Point, box, mapping
 from sqlalchemy import select
 
 from app import jobs
+from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis
@@ -166,7 +167,8 @@ def _ancillary(collection: str, asset: str, grid: Grid, resampling: Resampling, 
     items = pc.search(collection, list(grid.bbox), limit=60)
     if not items:
         return np.full((grid.height, grid.width), np.nan, dtype="float32")
-    with ThreadPoolExecutor(6) as pool:
+    # Small hosts (free tiers) read one tile at a time; parallel warps are what ran a 512 MB server out of memory.
+    with ThreadPoolExecutor(1 if get_settings().memory_budget_mb < 1536 else 6) as pool:
         return mosaic(list(pool.map(lambda i: read(pc.signed_href(i, asset), grid, resampling=resampling,
                                                    nodata=nodata), items)))
 

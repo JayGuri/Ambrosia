@@ -8,7 +8,7 @@ import Briefing from '../../components/Briefing'
 import { KIND_LABEL, day, fmt, signal, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
 import { toast } from '../../app/toast'
-import { csvRows, geojsonFile, runLines, sources, toCsv } from './runInfo'
+import { csvRows, geojsonFile, panelKey, runLines, sources, toCsv } from './runInfo'
 import { JobProgress } from '../workspace/ResultPanel'
 
 const AX = { stroke: '#76829400', tick: { fill: '#a0aab8', fontSize: 11 }, tickLine: false, axisLine: { stroke: '#ffffff22' } }
@@ -19,22 +19,28 @@ const Chart = ({ title, children, h = 260, desc }) => (
     <div style={{ height: h }} role="img" aria-label={desc || title}><ResponsiveContainer>{children}</ResponsiveContainer></div>
   </figure>
 )
-const Table = ({ head, rows, caption }) => (
-  <div className="scroll-y max-h-[420px] border border-hair">
+function Table({ head, rows, caption }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? rows : rows.slice(0, 10)
+  return (
+  <div className="overflow-x-auto border border-hair">
     <table className="w-full min-w-[520px] text-left text-sm">
       <caption className="sr-only">{caption}</caption>
       <thead className="sticky top-0 bg-ink-3"><tr>{head.map((h) => <th key={h} scope="col" className="label px-3 py-2 font-normal">{h}</th>)}</tr></thead>
-      <tbody className="divide-y divide-white/[0.06]">{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-3 py-2">{c}</td>)}</tr>)}</tbody>
+      <tbody className="divide-y divide-white/[0.06]">{shown.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="px-3 py-2">{c}</td>)}</tr>)}</tbody>
     </table>
+    {rows.length > 10 && <button type="button" className="w-full border-t border-hair px-3 py-2 text-sm text-gold hover:bg-white/5" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button>}
   </div>
-)
+  )
+}
 
 function Detection({ a, fileUrl }) {
   const r = a.result
   return (
     <>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Newly flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Share of land seen" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Land analysed" value={fmt(r.stats.land_km2 ?? r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Permanent water" value={fmt(r.stats.permanent_water_km2)} unit="km²" /><Stat label="Resolution" value={r.stats.resolution_m} unit="m" /><Stat label="Scenes before" value={r.stats.scenes_pre} /><Stat label="Scenes after" value={r.stats.scenes_post} /><Stat label="Threshold" value={fmt(r.stats.threshold_db, 2)} unit="dB" /><Stat label="Radar drop (not depth)" value={`${fmt(r.depth_proxy.mean_db_drop)} dB`} /></div>
-      <div><p className="label mb-2">Before · after · change · flood</p><img src={fileUrl(r.panel_file)} alt="Four-panel comparison of radar before, after, change and detected flood" className="w-full border border-hair" /></div>
+      <figure><p className="label mb-2">Before · after · change · flood</p><img src={fileUrl(r.panel_file)} alt="Four-panel comparison of radar before, after, change and detected flood" className="w-full border border-hair" />
+        <figcaption className="mt-2 space-y-0.5 text-xs text-mute">{panelKey(a.place?.bbox || r.overlay.bbox).map((x) => <p key={x}>{x}</p>)}</figcaption></figure>
       <div className="border border-hair p-4"><p className="label">Confidence: {r.confidence.level}</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-mute">{r.confidence.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
         {r.comparison && <p className="mt-3 text-sm">Compared with your earlier detection: {fmt(r.comparison.previous_flood_km2)} km² then, {r.comparison.change_pct > 0 ? '+' : ''}{fmt(r.comparison.change_pct)}% now.</p>}</div>
       {r.patches.length > 0 && <>

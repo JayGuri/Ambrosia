@@ -119,3 +119,22 @@ def test_overview_level_keeps_at_least_2x2_source_pixels_per_grid_pixel():
     assert overview_level(10, factors, 39) is None  # a 20 m overview would leave less than 2x2 per pixel
     assert overview_level(10, factors, 40) == 0
     assert overview_level(10, [], 500) is None      # no overviews in the file
+
+
+def test_summed_layers_never_read_overviews(monkeypatch, tmp_path):
+    """Population is summed per grid cell; an averaged overview would undercount people."""
+    import numpy as np
+    import rasterio
+    from rasterio.enums import Resampling
+    from rasterio.transform import from_origin
+
+    from app.services import raster
+    path = tmp_path / "pop.tif"
+    with rasterio.open(path, "w", driver="GTiff", width=64, height=64, count=1, dtype="float32", crs="EPSG:4326",
+                       transform=from_origin(68.0, 27.064, 0.001, 0.001)) as dst:
+        dst.write(np.ones((1, 64, 64), dtype="float32"))
+        dst.build_overviews([2, 4, 8], Resampling.average)
+    grid = raster.Grid((68.0, 27.0, 68.064, 27.064), 4, 4)  # 16x16 source pixels per cell, ~1.8 km
+    assert np.allclose(raster.read(str(path), grid, resampling=Resampling.sum), 256, rtol=0.02)
+    averaged = raster.read(str(path), grid, resampling=Resampling.average)  # may use an overview: still 1 per pixel
+    assert np.allclose(averaged, 1)

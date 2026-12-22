@@ -64,3 +64,15 @@ export const toCsv = (rows) => rows.map((row) => row.map((v) => {
   if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }).join(',')).join('\r\n')
+
+/** How to read the four radar panels, with the extent they cover. */
+export function panelKey(bbox) {
+  const [w, s, e, n] = bbox
+  const kmW = (e - w) * 111.32 * Math.cos(((s + n) / 2) * Math.PI / 180), kmH = (n - s) * 111.32
+  return [
+    `Each panel covers about ${Math.round(kmW)} × ${Math.round(kmH)} km, north up.`,
+    'Before and after: radar brightness. Water is smooth and reflects the signal away, so it looks dark.',
+    'Change: red is darker after (likely new water; full red at 10 dB or more), blue is brighter after, white is little change.',
+    'Detected flood: the after image, with newly flooded land in cyan and permanent rivers and lakes in dark blue.',
+  ]
+}

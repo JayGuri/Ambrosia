@@ -36,7 +36,8 @@ def signal(p: float) -> str:
 
 def _names(items: list[dict], n: int = 4) -> str:
     """First n names as a sentence end; names that already end in a period ("Pvt. Ltd.") don't get a second one."""
-    return ", ".join(f["name"] for f in items[:n]).rstrip(".") + ("…" if len(items) > n else ".")
+    more = len(items) - n
+    return ", ".join(f["name"] for f in items[:n]).rstrip(".") + (f" and {more} more." if more > 0 else ".")
 
 
 def where(place: dict) -> str:
@@ -151,8 +152,9 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
         bullets.append(f"Longest detour: {worst['name']}, {worst['crisis_m'] / 1000:.1f} km instead of "
                        f"{worst['baseline_m'] / 1000:.1f} km ({worst['detour_factor']:.1f}×).")
     return _b(head, bullets, [
-        "Any road that touches the flood area is treated as closed. Shallow water that vehicles can drive through "
-        "is not distinguished.",
+        ("Any road inside the what-if circle is treated as closed." if scenario_km is not None else
+         "Any road that touches the flood area is treated as closed. Shallow water that vehicles can drive through "
+         "is not distinguished."),
         "Facility locations and roads come from OpenStreetMap and may be incomplete.", *(extra_caveats or [])])
 
 
