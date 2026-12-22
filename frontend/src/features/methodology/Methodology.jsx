@@ -5,8 +5,8 @@ import { useQuery } from '../../lib/useQuery'
 import { ErrorState, Logo, Skeleton, Stat } from '../../components/ui'
 import { fmt, when } from '../../lib/format'
 
-const Sec = ({ title, children }) => (
-  <section className="border-t border-hair py-12">
+const Sec = ({ id, title, children }) => (
+  <section id={id} className="scroll-mt-6 border-t border-hair py-12">
     <h2 className="display text-3xl sm:text-4xl">{title}</h2>
     <div className="mt-5 max-w-2xl space-y-4 text-ivory/85">{children}</div>
   </section>
@@ -14,7 +14,12 @@ const Sec = ({ title, children }) => (
 
 export default function Methodology() {
   const m = useQuery(() => forecast.model(), [])
-  useEffect(() => { document.title = 'Methodology · Ambrosia' }, [])
+  useEffect(() => {
+    document.title = 'Methodology · Ambrosia'
+    // This page is lazy-loaded, so the browser's own jump to #section happens before the section exists.
+    const id = decodeURIComponent(window.location.hash.slice(1))
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [])
   const d = m.data
   return (
     <div>
@@ -30,6 +35,25 @@ export default function Methodology() {
             <li><strong>Copernicus DEM, ESA WorldCover, JRC Global Surface Water and Meta population grids</strong>: terrain, built-up area, permanent water and people exposed.</li>
             <li><strong>OpenStreetMap</strong> (© contributors): places, administrative boundaries, roads and facilities.</li>
             <li><strong>GDACS</strong>: recorded flood events used as training labels.</li>
+          </ul>
+        </Sec>
+        <Sec id="reading" title="How to read these numbers">
+          <p>Every result carries one of five levels: none, low, moderate, high or severe. The level is set differently for each analysis, so read it with the number next to it.</p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="text-mute"><tr><th className="py-2 pr-4 font-normal">Analysis</th><th className="pr-4 font-normal">The number</th><th className="font-normal">Levels</th></tr></thead>
+              <tbody className="align-top">
+                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Flood detection</td><td className="pr-4">Share of the observed land that is newly under water</td><td>none below 0.5 km² or 0.2%; low under 2%; moderate under 8%; high under 20%; severe from 20%</td></tr>
+                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Flood forecast</td><td className="pr-4">Flood signal out of 100 for each day</td><td>none under 20; low under 40; moderate under 60; high under 80; severe from 80</td></tr>
+                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">District risk</td><td className="pr-4">Score out of 100, of which a part comes from forecast rain</td><td>none under 15; low under 35; moderate under 55; high under 75; severe from 75</td></tr>
+                <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Lifeline access</td><td className="pr-4">Facilities cut off or on a detour of 20% or more</td><td>none if every facility is reached as usual; high if any is cut off; moderate if a fifth or more are on detours; low otherwise. A what-if circle is labelled Scenario instead.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <ul className="mt-4 list-disc space-y-1.5 pl-5">
+            <li>A flood signal of 60/100 is not a 60% chance of flooding. When the model was tested, about 60 in 100 days that scored 60 were the first day of a recorded flood, but the test sample held far more flood days than real life does, so the true daily chance is much lower. Use it to compare days and places.</li>
+            <li>The radar drop shown with a detection says how strongly flooded ground darkened (weak under 4 dB, moderate under 7 dB, strong above). It is not water depth.</li>
+            <li>Confidence tells you how much of the area the radar saw and how cleanly water separated from dry land. Low confidence is a reason to check the map before acting on the number.</li>
           </ul>
         </Sec>
         <Sec title="Flood detection">

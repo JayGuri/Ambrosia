@@ -93,6 +93,21 @@ export default function Landing() {
 
         <ScrollFilm reduced={reduced} />
 
+        <section className="mx-auto max-w-6xl px-6 pt-24" aria-labelledby="example">
+          <p className="label">A real run</p>
+          <h2 id="example" className="display mt-2 max-w-3xl text-4xl sm:text-5xl">Larkana, Sindh: the 2022 floods.</h2>
+          <p className="mt-4 max-w-2xl text-mute">Radar from June 2022 compared with 25 August to 10 September 2022. Six Sentinel-1 scenes on each side, about 45 m pixels. This is the panel the tool produced, unedited.</p>
+          <figure className="mt-8">
+            <img src="/larkana-2022.webp" width="1080" height="466" loading="lazy" className="w-full border border-hair" alt="Four radar panels of Larkana District: before, after, the change between them, and the detected flood in cyan covering large parts of the plains either side of the Indus." />
+            <figcaption className="mt-2 text-xs text-faint">Contains modified Copernicus Sentinel data 2022, processed by Ambrosia.</figcaption>
+          </figure>
+          <dl className="mt-8 grid grid-cols-2 gap-px bg-white/[0.07] sm:grid-cols-4">
+            {[['1,122 km²', 'newly flooded land'], ['23.1%', 'of observed land'], ['Severe', 'flood level'], ['−3.17 dB', 'threshold, set automatically']].map(([v, l]) => (
+              <div key={l} className="bg-ink p-5"><dt className="sr-only">{l}</dt><dd><span className="block font-mono text-2xl text-gold">{v}</span><span className="text-sm text-mute">{l}</span></dd></div>
+            ))}
+          </dl>
+        </section>
+
         <section className="mx-auto max-w-6xl px-6 py-24">
           <h2 className="display max-w-2xl text-4xl sm:text-5xl">Four analyses, one workspace.</h2>
           <dl className="mt-12 grid gap-px bg-white/[0.07] sm:grid-cols-2">
