@@ -13,6 +13,11 @@ def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
 PLURAL = {"police": "police stations"}
 
 
+def _names(items: list[dict], n: int = 4) -> str:
+    """First n names as a sentence end; names that already end in a period ("Pvt. Ltd.") don't get a second one."""
+    return ", ".join(f["name"] for f in items[:n]).rstrip(".") + ("…" if len(items) > n else ".")
+
+
 def where(place: dict) -> str:
     """"in X" when the analysis was clipped to the place's outline, "around X" when only its bounding box was used."""
     return f"{'in' if place.get('boundary') else 'around'} {place['name']}"
@@ -90,12 +95,12 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
     flooded = [f for f in facilities if f["flooded"]]
     if flooded:
         bullets.append(f"{len(flooded)} {'facility stands' if len(flooded) == 1 else 'facilities stand'} inside the flood area: "
-                       + ", ".join(f["name"] for f in flooded[:4]) + ("…" if len(flooded) > 4 else "."))
+                       + _names(flooded))
     stranded = [f for f in facilities if f["status"] == "cut_off" and not f["flooded"]]
     if stranded:
         bullets.append(f"{len(stranded)} more {'is' if len(stranded) == 1 else 'are'} on dry ground but every road to "
                        f"{'it' if len(stranded) == 1 else 'them'} crosses water: "
-                       + ", ".join(f["name"] for f in stranded[:4]) + ("…" if len(stranded) > 4 else "."))
+                       + _names(stranded))
     worst = max((f for f in facilities if f["status"] == "limited"), key=lambda f: f["detour_factor"] or 0, default=None)
     if worst:
         bullets.append(f"Longest detour: {worst['name']}, {worst['crisis_m'] / 1000:.1f} km instead of "

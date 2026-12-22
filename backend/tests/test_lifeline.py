@@ -162,3 +162,8 @@ def test_lifeline_bullets_singular_and_truncation():
     bullets = briefing.lifeline("in X", s, fac, ["hospital"], [])["bullets"]
     assert "5 facilities stand inside the flood area: H0, H1, H2, H3…" in bullets
     assert "1 more is on dry ground but every road to it crosses water: Dry." in bullets
+    # OSM names such as "… Hospital and Icu." must not end in "..", nor "….".
+    fac[3]["name"], fac[5]["name"] = "Lotus Hospital and Icu.", "St. Mary Pvt. Ltd."
+    bullets = briefing.lifeline("in X", s, fac, ["hospital"], [])["bullets"]
+    assert "5 facilities stand inside the flood area: H0, H1, H2, Lotus Hospital and Icu…" in bullets
+    assert "1 more is on dry ground but every road to it crosses water: St. Mary Pvt. Ltd." in bullets
