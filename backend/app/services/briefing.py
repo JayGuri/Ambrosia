@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 from typing import Any
 
 
@@ -94,3 +95,30 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
         "Any road that touches the flood area is treated as closed. Shallow water that vehicles can drive through "
         "is not distinguished.",
         "Facility locations and roads come from OpenStreetMap and may be incomplete.", *(extra_caveats or [])])
+
+
+def forecast(place: str, result: dict) -> dict[str, Any]:
+    name = place.split(",")[0]
+    peak, days = result["peak"], result["days"]
+    day = datetime.date.fromisoformat(peak["date"]).strftime("%a %d %b")
+    if peak["level"] in ("none", "low"):
+        head = f"No strong flood signal around {name} in the next 7 days (peak {peak['probability']:.0%} on {day})."
+    else:
+        head = f"{peak['level'].capitalize()} flood signal around {name}, peaking {day} at {peak['probability']:.0%}."
+    wettest = max(days, key=lambda d: d["precip_72h_mm"])
+    bullets = [f"Wettest 3-day spell: {wettest['precip_72h_mm']:.0f} mm by {wettest['date']}."]
+    for drv in result["drivers"][:3]:
+        verb = "raises" if drv["direction"] == "up" else "lowers"
+        bullets.append(f"{drv['label']} ({drv['value']:g} {drv['unit']}, higher than {drv['percentile']:.0f}% of "
+                       f"normal conditions) {verb} the signal.")
+    river = result["river"]
+    if river["has_river"]:
+        top = max((d for d in days if d["discharge_ratio"] is not None), key=lambda d: d["discharge_ratio"], default=None)
+        if top:
+            bullets.append(f"River discharge peaks at {top['discharge_ratio']:.1f}× its recent median on {top['date']}.")
+    else:
+        bullets.append("No modelled river here, so the outlook relies on rain and soil moisture only.")
+    return _b(head, bullets, [
+        "The percentage ranks how closely conditions match the start of past reported floods. It is not the "
+        "chance that a flood will happen.",
+        "Built on ECMWF forecasts: uncertainty grows after day 3."])
