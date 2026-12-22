@@ -37,15 +37,27 @@ export default function Methodology() {
           <p>Permanent water, steep slopes and tiny speckle patches are removed. Areas are measured geodesically. Confidence combines scene coverage with how cleanly the change separates from noise.</p>
         </Sec>
         <Sec title="Flood forecast">
-          <p>A gradient-boosted classifier, calibrated so that “30%” means roughly 30% of similar situations flooded, predicts the next seven days from rainfall totals, soil moisture, river discharge and location. It is trained on GDACS flood events against matched non-event days, and validated by holding out whole events.</p>
+          <p>A gradient-boosted classifier scores each of the next seven days from forecast rainfall totals, soil moisture, river discharge and location. It is trained on the onset days of GDACS flood events against matched non-flood days at the same places, and validated by holding out whole events. Its percentages are calibrated against that matched sample: they say how flood-like the conditions are, and they are not the real-world daily chance of a flood, which is far lower.</p>
           {m.loading ? <Skeleton className="h-28" /> : m.error ? <ErrorState error={m.error} onRetry={m.reload} title="Model card unavailable" /> : (
             <div className="space-y-4 border border-hair p-5">
-              <p className="label">Model {d.version} · trained {when(d.trained_at)} · {fmt(d.n_events, 0)} events · {fmt(d.n_samples, 0)} samples</p>
+              <p className="label">Model {d.version} · trained {when(d.trained_at)} · {fmt(d.events, 0)} events · {fmt(d.samples, 0)} samples</p>
               <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
                 <Stat label="ROC-AUC" value={fmt(d.metrics.roc_auc, 3)} /><Stat label="PR-AUC" value={fmt(d.metrics.pr_auc, 3)} />
-                <Stat label="Baseline PR-AUC" value={fmt(d.metrics.baseline_pr_auc, 3)} /><Stat label="Brier score" value={fmt(d.metrics.brier, 3)} />
+                <Stat label="3-day rain alone, PR-AUC" value={fmt(d.baselines?.rain_3day?.pr_auc, 3)} />
+                <Stat label="Brier (base rate)" value={`${fmt(d.metrics.brier_calibrated, 3)} (${fmt(d.metrics.brier_base_rate, 3)})`} />
               </div>
-              <p className="text-sm text-mute">Features: {d.features.map((f) => f.label).join(', ')}.</p>
+              <p className="text-sm text-mute">{d.evaluation} PR-AUC by chance would be {fmt(d.positive_rate, 3)}; lower Brier is better.</p>
+              {d.calibration?.length > 0 && (
+                <table className="w-full text-left text-sm">
+                  <caption className="label pb-2 text-left">Calibration on held-out events</caption>
+                  <thead className="text-mute"><tr><th className="py-1 font-normal">Predicted</th><th className="font-normal">Rows</th><th className="font-normal">Mean predicted</th><th className="font-normal">Observed</th></tr></thead>
+                  <tbody className="font-mono">{d.calibration.map((r) => (
+                    <tr key={r.bin} className="border-t border-hair"><td className="py-1">{r.bin}</td><td>{fmt(r.n, 0)}</td><td>{fmt(r.mean_predicted, 2)}</td><td>{fmt(r.observed_rate, 2)}</td></tr>
+                  ))}</tbody>
+                </table>
+              )}
+              <p className="text-sm text-mute">Features: {d.features.map((f) => f.label).join('; ')}.</p>
+              {d.limitations?.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-mute">{d.limitations.map((l) => <li key={l}>{l}</li>)}</ul>}
             </div>
           )}
         </Sec>

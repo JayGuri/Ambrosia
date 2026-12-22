@@ -46,6 +46,17 @@ def test_training_writes_card_and_beats_chance(trained):
     assert (trained / "forecast_model.joblib").exists()
 
 
+def test_served_card_has_what_the_methodology_page_reads(trained, client, monkeypatch):
+    from app.routers import forecast as router
+    monkeypatch.setattr(router, "MODEL_CARD", trained / "model_card.json")
+    card = client.get("/api/forecast/model").json()
+    assert {"events", "samples", "positive_rate", "evaluation", "limitations"} <= set(card)
+    assert {"roc_auc", "pr_auc", "brier_calibrated", "brier_base_rate"} <= set(card["metrics"])
+    assert card["features"][1] == {"name": "p3", "label": F.FEATURES[1].label}
+    # Cross-fitted: the calibrator is not scored on the scores it was fitted to, so bins don't match exactly.
+    assert any(r["mean_predicted"] != r["observed_rate"] for r in card["calibration"])
+
+
 def test_compute_features_uses_only_history():
     days = pd.date_range("2024-01-01", periods=40).strftime("%Y-%m-%d").tolist()
     rain = [0.0] * 40
@@ -91,3 +102,9 @@ def test_forecast_without_model_fails_cleanly(authed, monkeypatch, tmp_path):
     # Refused before queuing: no doomed job, and no quota spent on it.
     assert r.status_code == 503 and r.json()["error"]["code"] == "model_unavailable"
     assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == before
+
+
+def test_driver_percentiles_read_as_ordinals():
+    from app.services.briefing import _ordinal
+    assert [_ordinal(p) for p in (35, 1, 2, 3, 11, 12, 13, 21, 99.6)] == \
+        ["35th", "1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "100th"]

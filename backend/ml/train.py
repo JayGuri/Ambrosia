@@ -6,6 +6,8 @@ Evaluation is grouped 5-fold cross-validation by GDACS event, so no event's posi
 ever split between train and test (that leak would flatter every metric). The model is compared against two
 one-feature baselines a hydrologist would reach for first: 3-day rain and river discharge vs. its 30-day median.
 Calibration: isotonic regression fitted on the out-of-fold scores, then applied to the model refit on all data.
+The reported Brier score and reliability table are cross-fitted: each fold is calibrated by an isotonic fit on the
+other folds only, so the calibrator is never scored on the scores it was fitted to.
 """
 
 from __future__ import annotations
@@ -37,12 +39,27 @@ def make_model(seed: int = 0) -> HistGradientBoostingClassifier:
                                           l2_regularization=1.0, early_stopping=False, random_state=seed)
 
 
-def oof_scores(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray, folds: int = 5, seed: int = 0) -> np.ndarray:
-    out = np.zeros(len(y))
-    for tr, te in StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y, groups):
+def oof_scores(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray, folds: int = 5,
+               seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Out-of-fold scores and each row's fold number."""
+    out, fold = np.zeros(len(y)), np.zeros(len(y), dtype=int)
+    for k, (tr, te) in enumerate(StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed).split(X, y, groups)):
         m = make_model(seed).fit(X.iloc[tr], y[tr])
-        out[te] = m.predict_proba(X.iloc[te])[:, 1]
-    return out
+        out[te], fold[te] = m.predict_proba(X.iloc[te])[:, 1], k
+    return out, fold
+
+
+def _isotonic(s: np.ndarray, y: np.ndarray) -> IsotonicRegression:
+    return IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0).fit(s, y)
+
+
+def cross_fitted_calibration(raw: np.ndarray, y: np.ndarray, fold: np.ndarray) -> np.ndarray:
+    """Calibrated probabilities for evaluation: fold k is calibrated by an isotonic fit on the other folds."""
+    cal = np.zeros(len(y))
+    for k in np.unique(fold):
+        te = fold == k
+        cal[te] = _isotonic(raw[~te], y[~te]).predict(raw[te])
+    return cal
 
 
 def metrics(y: np.ndarray, s: np.ndarray) -> dict[str, float]:
@@ -67,9 +84,9 @@ def main() -> None:
     if y.sum() < 50 or (1 - y).sum() < 50:
         raise SystemExit(f"Not enough data to train: {int(y.sum())} positives, {int((1 - y).sum())} negatives.")
 
-    raw = oof_scores(X, y, groups)
-    iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0).fit(raw, y)
-    cal = iso.predict(raw)
+    raw, fold = oof_scores(X, y, groups)
+    iso = _isotonic(raw, y)  # served
+    cal = cross_fitted_calibration(raw, y, fold)  # evaluated
     model_m = metrics(y, raw)
     baselines = {"rain_3day": metrics(y, df["p3"].to_numpy()),
                  "discharge_ratio": metrics(y, df["q_ratio"].to_numpy())}
@@ -88,8 +105,9 @@ def main() -> None:
                   "the same day-of-year in another year with no event within 100 km and 30 days (controls).",
         "inputs": "ERA5 precipitation and soil moisture (Open-Meteo archive), GloFAS river discharge, elevation.",
         "samples": int(len(df)), "positives": int(y.sum()), "events": int(df["event_id"].nunique()),
-        "evaluation": "Grouped 5-fold cross-validation by event (out-of-fold).",
-        "metrics": {**model_m, "brier_calibrated": round(float(brier_score_loss(y, cal)), 4)},
+        "evaluation": "Grouped 5-fold cross-validation by event (out-of-fold); calibration cross-fitted across folds.",
+        "metrics": {**model_m, "brier_calibrated": round(float(brier_score_loss(y, cal)), 4),
+                    "brier_base_rate": round(float(y.mean() * (1 - y.mean())), 4)},
         "baselines": baselines,
         "calibration": calibration_table(y, cal),
         "positive_rate": round(float(y.mean()), 3),
