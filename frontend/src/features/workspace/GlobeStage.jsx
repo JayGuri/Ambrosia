@@ -19,9 +19,17 @@ function baseLayer() {
   }))
 }
 
+// Frame b in the part of the globe the analysis panel leaves visible: the panel is a bottom sheet (about 62% of
+// the height) on phones and a 400 px column on the left from md up. Grow the rectangle under the panel so the data
+// lands in the clear area instead of behind it.
 const rect = (b, pad = 0.25) => {
-  const [w, s, e, n] = b, dx = (e - w) * pad, dy = (n - s) * pad
-  return Cesium.Rectangle.fromDegrees(w - dx, s - dy, e + dx, n + dy)
+  let [w, s, e, n] = b
+  const dx = (e - w) * pad, dy = (n - s) * pad
+  w -= dx; e += dx; s -= dy; n += dy
+  const W = window.innerWidth
+  if (W < 768) s = n - (n - s) / 0.38
+  else if (W > 900) w = e - (e - w) * W / (W - 412)
+  return Cesium.Rectangle.fromDegrees(w, s, e, n)
 }
 
 function sparkCanvas(days) {
