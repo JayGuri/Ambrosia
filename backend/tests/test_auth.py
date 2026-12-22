@@ -200,3 +200,10 @@ def test_acquire_sweeps_expired_keys(monkeypatch):
     t[0] += 120
     lim.acquire("new")
     assert list(lim._hits) == ["new"]
+
+
+def test_language_header_is_sanitised():
+    from app.services.places import language
+    assert language("ur-PK,ur;q=0.9,en-US;q=0.8") == "ur-PK,ur,en-US,en"
+    assert language(None) == "en"
+    assert language("x" * 50 + ',"><script>') == "en"

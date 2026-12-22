@@ -74,18 +74,25 @@ def to_place(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def search(q: str, limit: int = 6) -> list[dict[str, Any]]:
+def language(accept_language: str | None) -> str:
+    """Nominatim's accept-language from the browser's header (bounded, sanitised), always ending in English."""
+    tags = [t.split(";")[0].strip() for t in (accept_language or "").split(",")[:4]]
+    tags = [t for t in tags if t and len(t) <= 12 and all(c.isalnum() or c == "-" for c in t)]
+    return ",".join([*tags, "en"])
+
+
+def search(q: str, limit: int = 6, lang: str = "en") -> list[dict[str, Any]]:
     items = _throttled_get("/search", {"q": q, "format": "jsonv2", "limit": limit, "polygon_geojson": 1,
-                                       "polygon_threshold": 0.0005, "addressdetails": 0})
+                                       "polygon_threshold": 0.0005, "addressdetails": 0, "accept-language": lang})
     # Areas with real boundaries first — they are what analyses need.
     items.sort(key=lambda i: (i.get("geojson", {}).get("type") not in ("Polygon", "MultiPolygon"),
                               -float(i.get("importance") or 0)))
     return [to_place(i) for i in items]
 
 
-def reverse(lat: float, lon: float) -> dict[str, Any] | None:
+def reverse(lat: float, lon: float, lang: str = "en") -> dict[str, Any] | None:
     item = _throttled_get("/reverse", {"lat": lat, "lon": lon, "format": "jsonv2", "zoom": 10,
-                                        "polygon_geojson": 1, "polygon_threshold": 0.0005})
+                                        "polygon_geojson": 1, "polygon_threshold": 0.0005, "accept-language": lang})
     if not item or "error" in item:
         return None
     return to_place(item)

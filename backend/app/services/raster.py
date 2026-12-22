@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import rasterio
+from rasterio import features
 from rasterio.enums import Resampling
 from rasterio.errors import RasterioIOError
 from rasterio.transform import from_bounds
@@ -96,3 +97,16 @@ def slope_deg(dem: np.ndarray, grid: Grid) -> np.ndarray:
     dx = (e - w) / grid.width * M_PER_DEG * np.cos(np.radians(grid.lats))[:, None]
     gy, gx = np.gradient(np.nan_to_num(dem, nan=float(np.nanmean(dem)) if np.isfinite(dem).any() else 0.0))
     return np.degrees(np.arctan(np.hypot(gx / dx, gy / dy))).astype("float32")
+
+
+def place_geometry(place: dict):
+    """The analysed area of a place dict: its boundary clipped to its bbox, else the bbox."""
+    from shapely.geometry import box, shape
+
+    b = box(*place["bbox"])
+    return shape(place["boundary"]).intersection(b) if place.get("boundary") else b
+
+
+def inside_mask(geom, grid: Grid) -> np.ndarray:
+    """True for pixels whose centre lies inside geom."""
+    return features.geometry_mask([geom], out_shape=(grid.height, grid.width), transform=grid.transform, invert=True)

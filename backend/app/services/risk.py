@@ -24,9 +24,10 @@ from scipy import ndimage
 from shapely.geometry import Point, mapping
 
 from app import jobs
+from app.errors import AnalysisError
 from app.services import briefing, osm, pc, places
 from app.services.http import UpstreamError, get_json
-from app.services.raster import Grid, make_grid, mosaic, read, slope_deg
+from app.services.raster import Grid, make_grid, mosaic, place_geometry, read, slope_deg
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +173,11 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     caveats: list[str] = []
     ctx.report("Finding administrative boundaries", 0.04)
     admin_level, units, unit_label, source = find_units(bbox, caveats)
+    area_geom = place_geometry(params["place"])
+    units = [{**u, "geometry": g} for u in units if not (g := u["geometry"].intersection(area_geom)).is_empty
+             and g.area > 0.002 * area_geom.area]
+    if not units:
+        raise AnalysisError("no_units", "No administrative units overlap this place.")
 
     grid = make_grid(bbox, 100.0, max_px=1500)
     ctx.report("Reading terrain", 0.15)

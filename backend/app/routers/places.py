@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import AnalysisError, ApiError
 from app.models import User
@@ -20,15 +20,15 @@ def _call(fn, *args):
 
 
 @router.get("/search")
-def search(q: str = Query(min_length=2, max_length=200), limit: int = Query(6, ge=1, le=8),
+def search(request: Request, q: str = Query(min_length=2, max_length=200), limit: int = Query(6, ge=1, le=8),
            _: User = Depends(current_user)) -> dict:
-    return {"items": _call(places.search, q.strip(), limit)}
+    return {"items": _call(places.search, q.strip(), limit, places.language(request.headers.get("accept-language")))}
 
 
 @router.get("/reverse")
-def reverse(lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
+def reverse(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180),
             _: User = Depends(current_user)) -> dict:
-    place = _call(places.reverse, lat, lon)
+    place = _call(places.reverse, lat, lon, places.language(request.headers.get("accept-language")))
     if place is None:
         raise ApiError(404, "not_found", "No named place at this location.")
     return {"place": place}

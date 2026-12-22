@@ -79,3 +79,25 @@ def test_live_sindh_2022():
                               "pre": {"start": "2022-06-01", "end": "2022-06-30"},
                               "post": {"start": "2022-08-25", "end": "2022-09-10"}})
     assert out.level in ("high", "severe") and out.result["stats"]["flood_km2"] > 150
+
+
+def test_boundary_limits_counted_area(authed, archive):
+    full = authed.post("/api/analyses", json=payload()).json()["analysis"]["result"]["stats"]
+    p = payload()
+    # Eastern half of the box only: the synthetic flood sits in the north-west quarter, so almost none is counted.
+    p["params"]["place"]["boundary"] = {"type": "Polygon", "coordinates": [[[68.05, 27.4], [68.1, 27.4], [68.1, 27.5],
+                                                                             [68.05, 27.5], [68.05, 27.4]]]}
+    half = authed.post("/api/analyses", json=p).json()["analysis"]["result"]["stats"]
+    assert abs(half["aoi_km2"] / full["aoi_km2"] - 0.5) < 0.05
+    assert half["flood_km2"] < 0.05 * full["flood_km2"]
+
+
+def test_boundary_validation(authed, archive):
+    p = payload()
+    p["params"]["place"]["boundary"] = {"type": "Polygon", "coordinates": [[[10, 10], [11, 10], [11, 11], [10, 10]]]}
+    r = authed.post("/api/analyses", json=p)
+    assert r.status_code == 422 and "overlap" in r.json()["error"]["message"]
+    p["params"]["place"]["boundary"] = {"type": "Polygon", "coordinates": "nonsense"}
+    assert authed.post("/api/analyses", json=p).status_code == 422
+    p["params"]["place"]["boundary"] = {"type": "Point", "coordinates": [68.05, 27.45]}
+    assert authed.post("/api/analyses", json=p).status_code == 202  # point places fall back to the bbox

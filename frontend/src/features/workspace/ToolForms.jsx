@@ -10,15 +10,17 @@ import { toast } from '../../app/toast'
 export const TOOLS = ['detection', 'forecast', 'risk', 'lifeline']
 const BLURB = {
   detection: 'Find flooded land from Sentinel-1 radar by comparing a before and an after window.',
-  forecast: 'Calibrated flood probability for the next 7 days at the place centre.',
-  risk: 'Rank sub-districts by hazard, exposure and vulnerability.',
+  forecast: 'A 7-day flood signal at the place centre from ECMWF forecasts, soil moisture and river discharge.',
+  risk: 'Rank the districts inside this place by hazard, exposure and vulnerability.',
   lifeline: 'See which hospitals and schools are cut off by road.',
 }
 const FACILITIES = [['hospital', 'Hospitals'], ['clinic', 'Clinics'], ['school', 'Schools'], ['fire_station', 'Fire stations'], ['police', 'Police'], ['shelter', 'Shelters']]
 const MAX_KM2 = 25000
 
 export function buildParams(kind, place, f) {
-  const base = { name: place.name, bbox: place.bbox }
+  const area = ['Polygon', 'MultiPolygon'].includes(place.boundary?.type)
+  // The real outline, so analyses count only inside the chosen place rather than its bounding box.
+  const base = { name: place.name, bbox: place.bbox, ...(area ? { boundary: place.boundary } : {}) }
   if (kind === 'detection') return { place: base, pre: f.pre, post: f.post }
   if (kind === 'forecast') return { place: { name: place.name, lat: place.lat, lon: place.lon } }
   if (kind === 'risk') return { place: { ...base, ...(place.osm_type && place.osm_id ? { osm_type: place.osm_type, osm_id: place.osm_id } : {}) } }

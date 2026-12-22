@@ -18,7 +18,7 @@ from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis
 from app.services import briefing, pc
-from app.services.raster import Grid, make_grid, mosaic, read, slope_deg
+from app.services.raster import Grid, inside_mask, make_grid, mosaic, place_geometry, read, slope_deg
 from app.services.sar import detect as d
 from app.services.sar import render
 
@@ -114,8 +114,13 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     ctx.report("Detecting flooded pixels", 0.82)
     px_km2 = grid.pixel_area_km2()
     det = d.detect(pre_db, post_db, occ, slope, min_pixels=max(4, math.ceil(MIN_PATCH_KM2 / float(px_km2.mean()))))
+    # Count only inside the chosen place (its boundary when it has one); the threshold used the whole bbox.
+    inside = inside_mask(place_geometry(params["place"]), grid)
+    det.flood &= inside
+    det.permanent &= inside
+    det.valid &= inside
     area = np.broadcast_to(px_km2, det.flood.shape)
-    aoi_km2 = float(area.sum())
+    aoi_km2 = float(area[inside].sum())
     valid_km2 = float(area[det.valid].sum())
     if valid_km2 < 0.05 * aoi_km2:
         raise AnalysisError("no_coverage", "The radar scenes found barely overlap this area. Try different dates.")

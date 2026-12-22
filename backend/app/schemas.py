@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import math
 from datetime import date, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
+import shapely
 from pydantic import BaseModel, Field, field_validator, model_validator
+from shapely.geometry import box, mapping, shape
 
 SENTINEL1_START = date(2015, 1, 1)
 LIMITS_KM2 = {"detection": 25_000, "risk": 400_000, "lifeline": 3_600}
@@ -22,6 +24,37 @@ class BBoxPlace(BaseModel):
     bbox: list[float] = Field(min_length=4, max_length=4)
     osm_type: str | None = None
     osm_id: int | None = None
+    boundary: dict[str, Any] | None = None  # GeoJSON (Multi)Polygon; analyses are clipped to it when present
+
+    @field_validator("boundary")
+    @classmethod
+    def _boundary(cls, g: dict[str, Any] | None) -> dict[str, Any] | None:
+        if g is None:
+            return None
+        if g.get("type") not in ("Polygon", "MultiPolygon"):
+            return None  # a point or line place has no area to clip to; the bbox is used
+        try:
+            geom = shape(g)
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            raise ValueError("Boundary is not valid GeoJSON.") from exc
+        if shapely.get_num_coordinates(geom) > 5000:
+            raise ValueError("Boundary is too detailed (more than 5,000 points).")
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        if geom.is_empty:
+            raise ValueError("Boundary has no area.")
+        return mapping(geom)
+
+    @model_validator(mode="after")
+    def _boundary_in_bbox(self) -> BBoxPlace:
+        if self.boundary is not None and not shape(self.boundary).intersects(box(*self.bbox)):
+            raise ValueError("Boundary does not overlap the bounding box.")
+        return self
+
+    def area_geom(self):
+        """The analysed area: the boundary clipped to the bbox, or the bbox itself."""
+        b = box(*self.bbox)
+        return shape(self.boundary).intersection(b) if self.boundary else b
 
     @field_validator("bbox")
     @classmethod
