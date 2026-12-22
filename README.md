@@ -1,5 +1,7 @@
 # AMBROSIA — flood intelligence on a globe
 
+**Live: [ambrosia-y67n.onrender.com](https://ambrosia-y67n.onrender.com)** (free hosting: the first visit after a quiet spell takes about a minute)
+
 Pick a place anywhere on Earth and answer four questions from public satellite, weather and map data:
 
 | Analysis | Question | How |

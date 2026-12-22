@@ -109,3 +109,29 @@ def test_forecast_wording_is_a_signal_not_a_chance():
     assert signal(0.093) == "9/100" and "%" not in signal(0.5)
     assert _d("2026-12-26") == "Sat 26 Dec 2026"
     assert [_usual(p).split(" what")[0] for p in (3, 20, 50, 80, 97)] == ["far below", "below", "about", "above", "far above"]
+
+
+def _browser_weather(**change):
+    start = datetime.now(UTC).date() - timedelta(days=31)
+    days = [{"date": (start + timedelta(days=i)).isoformat(), "precip_mm": 2.0, "sm1": 0.3, "sm2": 0.3, "discharge": None}
+            for i in range(38)]
+    days[5].update(change)
+    return {"days": days, "elevation_m": 12.0}
+
+
+def test_forecast_uses_weather_sent_by_the_browser(authed, served, monkeypatch):
+    def no_fetch(lat, lon):
+        raise AssertionError("the server must not fetch when the browser sent weather")
+    monkeypatch.setattr(predict, "fetch_inputs", no_fetch)
+    body = {"kind": "forecast", "params": {"place": {"name": "X", "lat": 19.0, "lon": 73.0}, "weather": _browser_weather()}}
+    a = authed.post("/api/analyses", json=body).json()["analysis"]
+    a = authed.get(f"/api/analyses/{a['id']}").json()["analysis"]
+    assert a["status"] == "succeeded" and len(a["result"]["days"]) == 7
+    assert any("browser" in c for c in a["result"]["briefing"]["caveats"])
+
+
+@pytest.mark.parametrize("bad", [{"precip_mm": -1}, {"sm1": 3}, {"date": "2020-01-01"}])
+def test_impossible_browser_weather_is_refused(authed, served, bad):
+    r = authed.post("/api/analyses", json={"kind": "forecast", "params": {
+        "place": {"name": "X", "lat": 19.0, "lon": 73.0}, "weather": _browser_weather(**bad)}})
+    assert r.status_code == 422

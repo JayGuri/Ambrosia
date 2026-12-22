@@ -143,6 +143,13 @@ def rain_72h(points: list[tuple[float, float]]) -> list[float | None]:
     return [round(float(np.nansum(np.array(r["daily"]["precipitation_sum"], dtype=float))), 1) for r in rows]
 
 
+def nearest_rain(sent: list[dict[str, float]], points: list[tuple[float, float]]) -> list[float | None]:
+    """Rain at each (lat, lon) from the closest point the browser sent; the forecast grid is ~25 km anyway."""
+    def far(p: dict[str, float], la: float, lo: float) -> float:
+        return (p["lat"] - la) ** 2 + ((p["lon"] - lo) * math.cos(math.radians(la))) ** 2
+    return [round(min(sent, key=lambda p: far(p, la, lo))["mm"], 1) for la, lo in points]
+
+
 def observed_flood(user_id: str, bbox: list[float]) -> tuple[Any, dict[str, Any]] | None:
     """The user's newest succeeded flood detection overlapping bbox, as (flood geometry, source info)."""
     from app.services.lifeline import flood_from_detection  # shared loader; validates owner and status
@@ -235,7 +242,10 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
 
     ctx.report("Getting the 3-day rain forecast", 0.8)
     centers = [(u["geometry"].representative_point().y, u["geometry"].representative_point().x) for u in units]
-    rains = rain_72h(centers)
+    sent = params.get("rain")
+    rains = nearest_rain(sent, centers) if sent else rain_72h(centers)
+    if sent:
+        caveats.append(briefing.BROWSER_WEATHER)
     today = datetime.datetime.now(datetime.UTC).date()
     rain_window = None if all(r is None for r in rains) else \
         {"start": today.isoformat(), "end": (today + datetime.timedelta(days=2)).isoformat()}

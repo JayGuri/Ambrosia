@@ -127,3 +127,8 @@ def test_boundary_files_are_read_one_feature_at_a_time(tmp_path):
         path.write_text(bad, encoding="utf-8")
         with pytest.raises(ValueError):
             list(iter_features(path))
+
+
+def test_browser_rain_goes_to_the_nearest_unit():
+    sent = [{"lat": 16.0, "lon": 73.0, "mm": 5.04}, {"lat": 16.0, "lon": 74.0, "mm": 80.0}]
+    assert risk.nearest_rain(sent, [(16.1, 73.2), (15.9, 73.9)]) == [5.0, 80.0]

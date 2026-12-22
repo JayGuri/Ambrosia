@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import math
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 import shapely
@@ -121,16 +122,51 @@ class DetectionParams(BaseModel):
         return self
 
 
+class WeatherDay(BaseModel):
+    date: date
+    precip_mm: float | None = Field(None, ge=0, le=2000)
+    sm1: float | None = Field(None, ge=0, le=1)
+    sm2: float | None = Field(None, ge=0, le=1)
+    discharge: float | None = Field(None, ge=0, le=500_000)
+
+
+class PointWeather(BaseModel):
+    """Weather the visitor's browser fetched from Open-Meteo. Untrusted: it is bounded here and labelled in the report."""
+
+    days: list[WeatherDay] = Field(min_length=35, max_length=45)
+    elevation_m: float = Field(ge=-500, le=9000)
+
+    @model_validator(mode="after")
+    def _daily_and_current(self) -> PointWeather:
+        d = [x.date for x in self.days]
+        if any(b - a != timedelta(days=1) for a, b in itertools.pairwise(d)):
+            raise ValueError("Weather days must be consecutive.")
+        if not timedelta(days=5) <= d[-1] - datetime.now(UTC).date() <= timedelta(days=8):
+            raise ValueError("Weather must cover the coming week.")
+        return self
+
+
+class RainPoint(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    mm: float = Field(ge=0, le=3000)
+
+
 class ForecastParams(BaseModel):
     place: PointPlace
+    weather: PointWeather | None = None
 
 
 class RiskParams(BaseModel):
     place: BBoxPlace
+    rain: list[RainPoint] | None = Field(None, min_length=1, max_length=64)  # 3-day totals from the browser
 
     @model_validator(mode="after")
     def _rules(self) -> RiskParams:
         _limit("risk", self.place)
+        w, s, e, n = self.place.bbox
+        if any(not (w <= p.lon <= e and s <= p.lat <= n) for p in self.rain or []):
+            raise ValueError("Rain points must lie inside the area.")
         return self
 
 

@@ -6,6 +6,7 @@ import { useSession } from '../../app/session'
 import { DATE_PRESETS, presetWindows, validateWindows } from '../../lib/dates'
 import { KIND_LABEL, ymd, when } from '../../lib/format'
 import { useQuery } from '../../lib/useQuery'
+import { withWeather } from '../../lib/weather'
 import { toast } from '../../app/toast'
 
 export const TOOLS = ['detection', 'forecast', 'risk', 'lifeline']
@@ -114,7 +115,7 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
     if (Object.keys(errs).length) return
     setBusy(true)
     try {
-      const { analysis } = await analyses.create(kind, buildParams(kind, place, fx))
+      const { analysis } = await analyses.create(kind, await withWeather(kind, buildParams(kind, place, fx)))
       onSubmitted(analysis)
       useSession.getState().refresh()
     } catch (err) {

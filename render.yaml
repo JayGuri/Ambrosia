@@ -17,7 +17,7 @@ services:
       # Neon > Connection details > the pooled connection string (postgresql://...?sslmode=require).
       - key: DATABASE_URL
         sync: false
-      # The public address people use, e.g. https://ambrosia.onrender.com. Used for CORS, emails, OG tags, sitemap.
+      # The public address people use, e.g. https://ambrosia-y67n.onrender.com. Used for CORS, emails, OG tags, sitemap.
       - key: FRONTEND_URL
         sync: false
       # 512 MB holds one detection at a time; further jobs wait in the queue.

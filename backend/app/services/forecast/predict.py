@@ -67,6 +67,14 @@ def fetch_inputs(lat: float, lon: float) -> tuple[pd.DataFrame, float]:
     return frame, float(w.get("elevation") or 0.0)
 
 
+def from_browser(w: dict[str, Any]) -> tuple[pd.DataFrame, float]:
+    """The same daily frame as fetch_inputs, from weather the browser sent (validated by schemas.PointWeather)."""
+    d = w["days"]
+    flow = [x["discharge"] for x in d]
+    return daily_frame([x["date"] for x in d], [x["precip_mm"] for x in d], [x["sm1"] for x in d], [x["sm2"] for x in d],
+                       flow if any(v is not None for v in flow) else None), float(w["elevation_m"])
+
+
 def score(b: dict[str, Any], X: pd.DataFrame) -> np.ndarray:
     return b["calibrator"].predict(b["model"].predict_proba(X[b["features"]])[:, 1])
 
@@ -105,7 +113,8 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     b = bundle()
     lat, lon = params["place"]["lat"], params["place"]["lon"]
     ctx.report("Getting the weather and river forecast", 0.1)
-    frame, elevation = fetch_inputs(lat, lon)
+    sent = params.get("weather")
+    frame, elevation = from_browser(sent) if sent else fetch_inputs(lat, lon)
     ctx.report("Working out rain, soil and river conditions", 0.5)
     feats = compute_features(frame, elevation, lat)
     today = pd.Timestamp(datetime.now(UTC).date())
@@ -134,6 +143,8 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         "elevation_m": round(elevation, 1),
     }
     result["briefing"] = briefing.forecast(params["place"]["name"], result)
+    if sent:
+        result["briefing"]["caveats"].append(briefing.BROWSER_WEATHER)
     return jobs.JobOutput(result=result, headline=result["briefing"]["headline"], level=peak["level"])
 
 
