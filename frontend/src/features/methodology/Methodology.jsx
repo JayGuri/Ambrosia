@@ -66,8 +66,8 @@ export default function Methodology() {
             <div className="space-y-4 border border-hair p-5">
               <p className="label">Model {d.version} · trained {when(d.trained_at)} · {fmt(d.events, 0)} events · {fmt(d.samples, 0)} samples</p>
               <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
-                <Stat label="ROC-AUC" value={fmt(d.metrics.roc_auc, 3)} /><Stat label="PR-AUC" value={fmt(d.metrics.pr_auc, 3)} />
-                <Stat label="3-day rain alone, PR-AUC" value={fmt(d.baselines?.rain_3day?.pr_auc, 3)} />
+                <Stat label="ROC-AUC (3-day rain alone)" value={`${fmt(d.metrics.roc_auc, 3)} (${fmt(d.baselines?.rain_3day?.roc_auc, 3)})`} />
+                <Stat label="PR-AUC (3-day rain alone)" value={`${fmt(d.metrics.pr_auc, 3)} (${fmt(d.baselines?.rain_3day?.pr_auc, 3)})`} />
                 <Stat label="Brier (base rate)" value={`${fmt(d.metrics.brier_calibrated, 3)} (${fmt(d.metrics.brier_base_rate, 3)})`} />
               </div>
               <p className="text-sm text-mute">{d.evaluation} PR-AUC by chance would be {fmt(d.positive_rate, 3)}; lower Brier is better.</p>
@@ -80,6 +80,10 @@ export default function Methodology() {
                   ))}</tbody>
                 </table>
               )}
+              {/* Sparse, miscalibrated bins are flagged from the card itself, so the note stays true after retraining. */}
+              {d.calibration?.filter((r) => r.n < 100 && Math.abs(r.mean_predicted - r.observed_rate) > 0.1).map((r) => (
+                <p key={r.bin} className="text-sm text-sev-moderate">The {r.bin} band rests on only {r.n} test rows and is over{r.mean_predicted > r.observed_rate ? '' : '/under'}-confident: it predicted {fmt(r.mean_predicted, 2)} where {fmt(r.observed_rate, 2)} happened. Read a signal of 80 or more as "high", not as near-certain.</p>
+              ))}
               <p className="text-sm text-mute">Features: {d.features.map((f) => f.label).join('; ')}.</p>
               {d.limitations?.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm text-mute">{d.limitations.map((l) => <li key={l}>{l}</li>)}</ul>}
             </div>
