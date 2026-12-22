@@ -27,7 +27,14 @@ function AppShell() {
     </div>
   )
 }
-const NotFound = () => (
+function NotFound() {
+  useEffect(() => {
+    document.title = 'Page not found · Ambrosia'
+    const m = Object.assign(document.createElement('meta'), { name: 'robots', content: 'noindex' })
+    document.head.append(m)
+    return () => m.remove()
+  }, [])
+  return (
   <main id="main" className="grid min-h-screen place-items-center px-6 text-center">
     <div>
       <p className="label">Error 404</p>
@@ -36,7 +43,8 @@ const NotFound = () => (
       <LinkButton to="/" className="mt-7">Back to Ambrosia</LinkButton>
     </div>
   </main>
-)
+  )
+}
 
 export function AppRoutes() {
   return (

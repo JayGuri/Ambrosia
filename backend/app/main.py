@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -10,7 +11,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -112,9 +114,11 @@ CSP = "; ".join([
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="AMBROSIA API", version=VERSION, lifespan=lifespan,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+                  docs_url=None if s.env == "prod" else "/api/docs",
+                  openapi_url=None if s.env == "prod" else "/api/openapi.json", redoc_url=None)
     install_error_handlers(app)
     app.add_middleware(BodyLimit, max_bytes=MAX_BODY)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(CORSMiddleware, allow_origins=[s.frontend_url.rstrip("/")], allow_credentials=True,
                        allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 
@@ -150,14 +154,40 @@ def create_app() -> FastAPI:
         app.include_router(r, prefix="/api")
 
     if s.static_dir and Path(s.static_dir, "index.html").exists():
-        _mount_spa(app, Path(s.static_dir))
+        _mount_spa(app, Path(s.static_dir), s.frontend_url.rstrip("/"))
     return app
 
 
-def _mount_spa(app: FastAPI, root: Path) -> None:
-    """Serve the built frontend; unknown non-API paths fall back to index.html (client routing)."""
+# Client routes the SPA renders; any other path gets the app's 404 view with a real 404 status.
+SPA_ROUTES = re.compile(
+    r"^(|login|signup|forgot-password|reset-password|privacy|terms|methodology|app(/.*)?|s/[A-Za-z0-9_-]+)/?$")
+PUBLIC_PAGES = ("", "methodology", "privacy", "terms", "signup", "login")
+IMMUTABLE = "public, max-age=31536000, immutable"  # Vite's /assets files carry a content hash in the name
+
+
+def _mount_spa(app: FastAPI, root: Path, origin: str) -> None:
+    """Serve the built frontend; client routes fall back to index.html, with caching suited to each file."""
     app.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
-    index = root / "index.html"
+    html = (root / "index.html").read_text(encoding="utf-8").replace("__ORIGIN__", origin)
+
+    @app.middleware("http")
+    async def asset_cache(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/assets/") and response.status_code == 200:
+            response.headers["Cache-Control"] = IMMUTABLE
+        return response
+
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots():
+        return PlainTextResponse(
+            "User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /s/\nDisallow: /reset-password\n\n"
+            f"Sitemap: {origin}/sitemap.xml\n")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    def sitemap():
+        urls = "".join(f"<url><loc>{origin}/{p}</loc></url>" for p in PUBLIC_PAGES)
+        body = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        return Response(body, media_type="application/xml")
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
@@ -165,8 +195,9 @@ def _mount_spa(app: FastAPI, root: Path) -> None:
             return JSONResponse(error_body("not_found", "No such endpoint."), status_code=404)
         candidate = (root / path).resolve()
         if path and candidate.is_file() and root.resolve() in candidate.parents:
-            return FileResponse(candidate)
-        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+            return FileResponse(candidate, headers={"Cache-Control": "public, max-age=86400"})  # Cesium, poster, frames
+        return Response(html, status_code=200 if SPA_ROUTES.match(path) else 404,
+                        media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()
