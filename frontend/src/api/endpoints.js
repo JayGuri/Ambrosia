@@ -24,6 +24,12 @@ export const auth = {
   signup: (b) => api('/auth/signup', { method: 'POST', body: b, skip401: true }),
   logout: () => api('/auth/logout', { method: 'POST', skip401: true }),
   update: (name) => api('/auth/me', { method: 'PATCH', body: { name } }),
+  changePassword: (b) => api('/auth/password', { method: 'POST', body: b }),
+  logoutAll: () => api('/auth/logout-all', { method: 'POST', skip401: true }),
+  exportUrl: '/api/auth/me/export',
+  deleteAccount: (b) => api('/auth/delete-account', { method: 'POST', body: b }),
+  resetRequest: (email) => api('/auth/password-reset', { method: 'POST', body: { email }, skip401: true }),
+  resetConfirm: (b) => api('/auth/password-reset/confirm', { method: 'POST', body: b, skip401: true }),
 }
 export const places = {
   search: (q, signal) => api('/places/search', { query: { q, limit: 6 }, signal }),

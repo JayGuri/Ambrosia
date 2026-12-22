@@ -23,7 +23,7 @@ export default function Methodology() {
         <h1 className="display pt-10 text-5xl sm:text-6xl">Methodology</h1>
         <p className="mt-5 max-w-2xl text-lg text-mute">What each analysis computes, which data it uses, how well the forecast model performs, and where it can be wrong.</p>
 
-        <Sec title="Data sources">
+        <Sec id="data" title="Data sources">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">
             <li><strong>Sentinel-1 radar</strong> (Copernicus / ESA) via Microsoft Planetary Computer: flood detection.</li>
             <li><strong>GloFAS</strong> river discharge and <strong>ERA5</strong> reanalysis, served by Open-Meteo: forecast features and local climate.</li>

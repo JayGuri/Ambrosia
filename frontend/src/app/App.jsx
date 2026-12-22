@@ -6,6 +6,9 @@ import { AppNav } from './AppNav'
 import { Toaster, LinkButton, Spinner } from '../components/ui'
 import Landing from '../features/landing/Landing'
 import { Login, Signup } from '../features/auth/AuthPages'
+import { ForgotPassword, ResetPassword } from '../features/auth/ResetPages'
+const Privacy = lazy(() => import('../features/legal/Legal').then((m) => ({ default: m.Privacy })))
+const Terms = lazy(() => import('../features/legal/Legal').then((m) => ({ default: m.Terms })))
 
 const Workspace = lazy(() => import('../features/workspace/Workspace'))
 const Archive = lazy(() => import('../features/archive/Archive'))
@@ -42,6 +45,10 @@ export function AppRoutes() {
       <Route path="/methodology" element={<Suspense fallback={<Fallback />}><Methodology /></Suspense>} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/privacy" element={<Suspense fallback={<Fallback />}><Privacy /></Suspense>} />
+      <Route path="/terms" element={<Suspense fallback={<Fallback />}><Terms /></Suspense>} />
       <Route path="/s/:token" element={<Suspense fallback={<Fallback />}><SharedReport /></Suspense>} />
       <Route path="/app" element={<RequireAuth />}>
         <Route element={<AppShell />}>

@@ -63,7 +63,9 @@ export default function AuthForm({ mode }) {
           <Field label="Email" type="email" autoComplete="email" value={v.email} onChange={set('email')} onBlur={blur('email')} error={errors.email} />
           <Field label="Password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} value={v.password}
             onChange={set('password')} onBlur={blur('password')} error={errors.password} hint={signup ? 'At least 10 characters.' : undefined} />
+          {!signup && providers.data?.password_reset && <p className="-mt-2 text-right text-sm"><Link to="/forgot-password" className="text-mute underline-offset-4 hover:text-ivory hover:underline">Forgot password?</Link></p>}
           <Button type="submit" loading={busy} className="w-full">{signup ? 'Create account' : 'Sign in'}</Button>
+          {signup && <p className="text-xs text-faint">By creating an account you agree to the <Link to="/terms" className="underline hover:text-ivory">terms</Link> and <Link to="/privacy" className="underline hover:text-ivory">privacy notice</Link>.</p>}
         </form>
         {providers.data?.google && (
           <div className="mt-5 max-w-md">

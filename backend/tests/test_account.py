@@ -39,7 +39,7 @@ def test_export_contains_account_and_analyses(authed):
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     data = r.json()
     assert data["account"]["email"] == "ana@example.org" and data["analyses"] == []
-    assert "password" not in r.text
+    assert data["account"]["has_password"] is True and "password_hash" not in r.text and r"\$2b\$" not in r.text
 
 
 def test_delete_account_needs_password_and_removes_everything(authed):
@@ -84,3 +84,21 @@ def test_password_reset_works_once_and_does_not_reveal_accounts(client, mailbox)
     assert again.status_code == 400 and again.json()["error"]["code"] == "invalid_token"  # single use
     client.cookies.clear()
     assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": NEW}).status_code == 200
+
+
+def test_reset_mail_is_capped_per_recipient_without_changing_the_reply(client, mailbox):
+    signup(client)
+    for _ in range(5):
+        r = client.post("/api/auth/password-reset", json={"email": "ana@example.org"})
+        assert r.status_code == 202 and r.json() == {"status": "sent_if_registered"}
+    assert len(mailbox) == 3
+
+
+def test_google_only_account_cannot_add_a_password_from_a_session(authed):
+    from app.db import session_scope
+    from app.models import User
+    with session_scope() as db:
+        u = db.query(User).filter_by(email="ana@example.org").one()
+        u.password_hash, u.auth_provider = None, "google"
+    r = authed.post("/api/auth/password", json={"new_password": NEW})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "password_not_set"

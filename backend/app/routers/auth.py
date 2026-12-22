@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import jwt
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select
@@ -32,6 +32,7 @@ from app.security import (
     issue_session,
     login_limiter,
     remember_device,
+    reset_mail_limiter,
     trusted_device,
     user_dict,
     verify_password,
@@ -163,13 +164,16 @@ def _revoke_and_reissue(db: Session, user: User, response: Response) -> None:
 @router.post("/password")
 def change_password(body: PasswordIn, request: Request, response: Response, user: User = Depends(current_user),
                     db: Session = Depends(get_db)) -> dict:
-    if user.password_hash:  # Google-only accounts may add a password without one
-        if wait := login_limiter.acquire(f"pw:{user.id}"):
-            raise ApiError(429, "rate_limited", "Too many attempts. Try again later.", headers={"Retry-After": str(wait)})
-        if not body.current_password or not verify_password(body.current_password, user.password_hash):
-            raise ApiError(400, "invalid_credentials", "Current password is incorrect.",
-                           {"fields": {"current_password": "Current password is incorrect."}})
-        login_limiter.release(f"pw:{user.id}")
+    if not user.password_hash:
+        # A session alone must not add a password: prove control of the email first via the reset link.
+        raise ApiError(400, "password_not_set", "This account signs in with Google. To add a password, use "
+                                                "'Forgot password' on the sign-in page; we email you a link.")
+    if wait := login_limiter.acquire(f"pw:{user.id}"):
+        raise ApiError(429, "rate_limited", "Too many attempts. Try again later.", headers={"Retry-After": str(wait)})
+    if not body.current_password or not verify_password(body.current_password, user.password_hash):
+        raise ApiError(400, "invalid_credentials", "Current password is incorrect.",
+                       {"fields": {"current_password": "Current password is incorrect."}})
+    login_limiter.release(f"pw:{user.id}")
     user.password_hash = hash_password(body.new_password)
     _revoke_and_reissue(db, user, response)
     return {"user": user_dict(db, user)}
@@ -246,7 +250,8 @@ RESET_MINUTES = 60
 
 
 @router.post("/password-reset", status_code=202)
-def request_reset(body: ResetRequestIn, request: Request, db: Session = Depends(get_db)) -> dict:
+def request_reset(body: ResetRequestIn, request: Request, background: BackgroundTasks,
+                  db: Session = Depends(get_db)) -> dict:
     """Always the same answer, so the endpoint can't be used to find out who has an account."""
     s = get_settings()
     if not s.mail_enabled:
@@ -254,19 +259,25 @@ def request_reset(body: ResetRequestIn, request: Request, db: Session = Depends(
     if wait := ip_limiter.acquire(f"reset:{client_ip(request)}"):
         raise ApiError(429, "rate_limited", "Too many requests. Try again later.", headers={"Retry-After": str(wait)})
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if user is not None and user.password_hash:
+    # Google-only accounts may reset too: the emailed link is how they add a password.
+    if user is not None and not reset_mail_limiter.acquire(user.email):
         now = datetime.now(UTC)
         token = jwt.encode({"typ": "reset", "sub": user.id, "tv": user.token_version or 0, "iat": now,
                             "exp": now + timedelta(minutes=RESET_MINUTES)}, s.jwt_secret, "HS256")
         link = f"{s.frontend_url.rstrip('/')}/reset-password#token={token}"  # fragment: never sent in Referer or logs
-        try:
-            mail.send(user.email, "Reset your Ambrosia password",
-                      f"Someone asked to reset the password for this Ambrosia account.\n\nSet a new password here "
-                      f"(the link works once, for {RESET_MINUTES} minutes):\n{link}\n\nIf it wasn't you, ignore this email; "
-                      "your password stays the same.")
-        except (OSError, smtplib.SMTPException):
-            log.exception("password reset email failed")
+        # Sent after the reply, so an existing account doesn't answer slower than a missing one.
+        background.add_task(_send_reset, user.email, link)
     return {"status": "sent_if_registered"}
+
+
+def _send_reset(to: str, link: str) -> None:
+    try:
+        mail.send(to, "Reset your Ambrosia password",
+                  f"Someone asked to set a new password for this Ambrosia account.\n\nSet it here "
+                  f"(the link works once, for {RESET_MINUTES} minutes):\n{link}\n\nIf it wasn't you, ignore this email; "
+                  "nothing changes.")
+    except (OSError, smtplib.SMTPException):
+        log.exception("password reset email failed")
 
 
 @router.post("/password-reset/confirm")

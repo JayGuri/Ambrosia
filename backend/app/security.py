@@ -153,6 +153,8 @@ ip_limiter = SlidingLimiter(_s.login_max_failures * 5, _s.login_window_s)
 account_limiter = SlidingLimiter(_s.login_max_failures * 10, _s.login_window_s)
 # Detection radar pre-checks are free for the user but cost upstream calls: 20 an hour per account.
 precheck_limiter = SlidingLimiter(20, 3600)
+# Reset emails per recipient: 3 an hour, whoever asks. Over the limit, nothing is sent and the reply is unchanged.
+reset_mail_limiter = SlidingLimiter(3, 3600)
 
 
 def client_ip(request: Request) -> str:
@@ -250,6 +252,6 @@ def daily_limit(user: User) -> int:
 def user_dict(db: Session, user: User) -> dict:
     expires = user.plan_expires_at.isoformat() + "Z" if user.plan_expires_at and effective_plan(user) != "free" else None
     return {"id": user.id, "email": user.email, "name": user.name, "plan": effective_plan(user),
-            "plan_expires_at": expires, "auth_provider": user.auth_provider,
+            "plan_expires_at": expires, "auth_provider": user.auth_provider, "has_password": bool(user.password_hash),
             "created_at": user.created_at.isoformat() + "Z",
             "usage": {"analyses_today": analyses_today(db, user), "daily_limit": daily_limit(user)}}
