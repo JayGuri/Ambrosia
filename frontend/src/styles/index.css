@@ -9,7 +9,7 @@
   --line: 255 255 255;
   --ivory: 240 234 220;
   --mute: 160 170 184;
-  --faint: 118 130 148;
+  --faint: 128 140 158; /* >= 4.5:1 on every ink surface */
   --gold: 242 209 109;
   --gold-dim: 166 136 58;
   /* severity scale: mirrors the API Level, always paired with a label + bar shape */

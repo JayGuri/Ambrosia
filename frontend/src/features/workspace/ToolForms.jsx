@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { analyses } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
-import { Button, Field, Select } from '../../components/ui'
+import { Button, Field, Select, onTabKeys } from '../../components/ui'
 import { useSession } from '../../app/session'
 import { DATE_PRESETS, presetWindows, validateWindows } from '../../lib/dates'
 import { KIND_LABEL, ymd, when } from '../../lib/format'
@@ -119,12 +119,13 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
-      <div role="tablist" aria-label="Analysis type" className="grid grid-cols-2 gap-1">
+      <div role="tablist" aria-label="Analysis type" onKeyDown={onTabKeys} aria-label="Analysis type" className="grid grid-cols-2 gap-1">
         {TOOLS.map((t) => (
-          <button type="button" key={t} role="tab" aria-selected={kind === t} onClick={() => { setKind(t); setErrors({}) }}
+          <button type="button" key={t} role="tab" id={`tool-${t}`} aria-controls="tool-panel" tabIndex={kind === t ? 0 : -1} aria-selected={kind === t} onClick={() => { setKind(t); setErrors({}) }}
             className={`min-h-[44px] border px-2 text-sm transition-colors ${kind === t ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute hover:text-ivory'}`}>{KIND_LABEL[t]}</button>
         ))}
       </div>
+      <div id="tool-panel" role="tabpanel" aria-labelledby={`tool-${kind}`} className="space-y-5">
       <p className="text-sm text-mute">{BLURB[kind]}</p>
       {errors.place && <p role="alert" className="text-sm text-sev-severe">{errors.place}</p>}
       {errors.form && <p role="alert" className="text-sm text-sev-severe">{errors.form}</p>}
@@ -188,6 +189,7 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
           </div>
         </fieldset>
       )}
+      </div>
       <Button type="submit" loading={busy} disabled={!!blocker} aria-describedby={blocker ? 'run-blocker' : undefined} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
       {blocker && <p id="run-blocker" className="text-center text-xs text-sev-moderate">{blocker}</p>}
       <Usage />

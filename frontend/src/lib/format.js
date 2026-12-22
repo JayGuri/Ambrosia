@@ -1,6 +1,6 @@
 export const fmt = (n, d = 1) => (n == null || Number.isNaN(n) ? '–' : Number(n).toLocaleString(undefined, { maximumFractionDigits: d }))
 export const pct = (p, d = 0) => (p == null ? '–' : `${(p * 100).toFixed(d)}%`)
-export const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '–')
+export const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·') : '–') // "22 Dec 2026 · 13:17"
 /** The one date format, matching the briefings: 'Sat 26 Dec 2026'. */
 export const day = (iso) => new Date(iso + (iso.length === 10 ? 'T00:00:00' : '')).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(',', '')
 /** Forecast score as a 0-100 signal. Never a percentage: that reads as a chance of flooding. */

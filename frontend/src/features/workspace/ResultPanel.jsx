@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnalysisError, Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
@@ -121,13 +121,16 @@ function Summary({ a, geoState }) {
 
 export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifeline }) {
   const { analysis: a, error, loading, retry, cancel, reconnecting, lastOk } = job
+  const head = useRef(null)
+  const was = useRef(a?.status)
+  useEffect(() => { if (a && ['queued', 'running'].includes(was.current) && a.status === 'succeeded') head.current?.focus(); was.current = a?.status }, [a?.status]) // eslint-disable-line react-hooks/exhaustive-deps
   if (loading && !a) return <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-24" /><Skeleton className="h-16" /></div>
   if (error && !a) return <AnalysisError error={error} onRetry={retry} title="Could not load this analysis" />
   if (!a) return null
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 className="display mt-1 text-2xl leading-tight">{a.title}</h2></div>
+        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 ref={head} tabIndex={-1} className="display mt-1 text-2xl leading-tight outline-none">{a.title}</h2></div>
         <Button variant="quiet" className="min-h-[36px] shrink-0 px-2" onClick={onNew}>New analysis</Button>
       </div>
       {a.status !== 'succeeded' && <JobProgress a={a} onRetry={onNew} onCancel={a.status === 'queued' || a.status === 'running' ? cancel : null} reconnecting={reconnecting} lastOk={lastOk} />}

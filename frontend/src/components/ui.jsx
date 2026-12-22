@@ -77,6 +77,17 @@ export function AnalysisError({ error, onRetry, title }) {
   )
   return <ErrorState error={error} onRetry={onRetry} title={title} />
 }
+/** Arrow keys, Home and End move between tabs in a role="tablist" (WAI-ARIA tabs pattern, automatic activation). */
+export function onTabKeys(e) {
+  const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]')]
+  const i = tabs.indexOf(document.activeElement)
+  if (i < 0) return
+  const j = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key]
+  if (j === undefined) return
+  e.preventDefault()
+  const t = tabs[(j + tabs.length) % tabs.length]
+  t.focus(); t.click()
+}
 export function EmptyState({ title, children, action }) {
   return (
     <div className="rounded-sm border border-dashed border-white/15 p-8 text-center">

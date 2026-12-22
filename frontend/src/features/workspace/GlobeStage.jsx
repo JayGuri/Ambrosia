@@ -6,6 +6,8 @@ import { LEVEL_HEX, LEVEL_LABEL } from '../../lib/severity'
 
 window.CESIUM_BASE_URL = '/cesium/'
 const TOKEN = import.meta.env.VITE_CESIUM_TOKEN
+// Camera flights honour 'reduce motion': the view jumps instead of flying.
+const fly = (d) => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : d)
 const C = (hex, a = 1) => Cesium.Color.fromCssColorString(hex).withAlpha(a)
 const STATUS_HEX = { accessible: '#5fa777', limited: '#e0be3c', cut_off: '#f05258' }
 
@@ -19,7 +21,7 @@ function baseLayer() {
   }))
 }
 
-// Frame b in the part of the globe the analysis panel leaves visible: the panel is a bottom sheet (about 62% of
+// Frame b in the part of the globe the analysis panel leaves visible: the panel is a bottom sheet (about 42% of
 // the height) on phones and a 400 px column on the left from md up. Grow the rectangle under the panel so the data
 // lands in the clear area instead of behind it.
 const rect = (b, pad = 0.25) => {
@@ -27,7 +29,7 @@ const rect = (b, pad = 0.25) => {
   const dx = (e - w) * pad, dy = (n - s) * pad
   w -= dx; e += dx; s -= dy; n += dy
   const W = window.innerWidth
-  if (W < 768) s = n - (n - s) / 0.38
+  if (W < 768) s = n - (n - s) / 0.55 // the phone sheet opens at about 42% of the height
   else w = e - (e - w) * W / (W - 412)
   return Cesium.Rectangle.fromDegrees(w, s, e, n)
 }
@@ -137,7 +139,7 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
       Cesium.GeoJsonDataSource.load({ type: 'Feature', properties: {}, geometry: place.boundary }, { stroke: C('#F2D16D'), fill: C('#F2D16D', 0.07), strokeWidth: 3, clampToGround: false })
         .then((ds) => { if (!live || !viewer.current) return; boundaryDs.current = ds; v.dataSources.add(ds) }).catch(() => {})
     }
-    v.camera.flyTo({ destination: rect(place.bbox), duration: 1.6 })
+    v.camera.flyTo({ destination: rect(place.bbox), duration: fly(1.6) })
     return () => { live = false }
   }, [ready, place])
 
@@ -211,7 +213,7 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
     d.apply = applyVis
     // fly to the analysis area
     const bb = analysis.place?.bbox
-    if (bb && analysis.kind !== 'forecast') v.camera.flyTo({ destination: rect(bb), duration: 1.2 })
+    if (bb && analysis.kind !== 'forecast') v.camera.flyTo({ destination: rect(bb), duration: fly(1.2) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, analysis, geo])
@@ -230,9 +232,9 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, pick, o
   }, [ready, pins?.center, pins?.hub, circle?.lat, circle?.lon, circle?.radius]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoom = (f) => { const v = viewer.current; if (!v) return; const hgt = v.camera.positionCartographic.height; f > 0 ? v.camera.zoomIn(hgt * 0.45) : v.camera.zoomOut(hgt * 0.8) }
-  const home = () => viewer.current?.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(78, 22, 2.2e7), duration: 1.2 })
+  const home = () => viewer.current?.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(78, 22, 2.2e7), duration: fly(1.2) })
   const target = analysis?.place?.bbox || place?.bbox
-  const toTarget = () => target && viewer.current?.camera.flyTo({ destination: rect(target), duration: 1.2 })
+  const toTarget = () => target && viewer.current?.camera.flyTo({ destination: rect(target), duration: fly(1.2) })
   const toggleCredits = () => {
     const b = viewer.current?.bottomContainer; if (!b) return
     b.style.display = credits ? 'none' : ''

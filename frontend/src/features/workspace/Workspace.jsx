@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { analyses } from '../../api/endpoints'
 import { useQuery } from '../../lib/useQuery'
-import { Button, EmptyState, ErrorState, LevelBadge, Skeleton } from '../../components/ui'
+import { Button, EmptyState, ErrorState, LevelBadge, Skeleton, onTabKeys } from '../../components/ui'
 import { KIND_LABEL, when } from '../../lib/format'
 import PlaceSearch from './PlaceSearch'
 import ToolForm from './ToolForms'
@@ -51,7 +51,9 @@ export default function Workspace() {
   const [geo, setGeo] = useState({})
   const [geoState, setGeoState] = useState({ error: null })
   const [globeError, setGlobeError] = useState(null)
-  const [sheet, setSheet] = useState(true)
+  // Phone bottom sheet: 'min' (search only), 'half' (default, globe still visible) or 'full'. Desktop ignores it.
+  const [sheetSize, setSheetSize] = useState('half')
+  const setSheet = (open) => setSheetSize((x) => (open ? (x === 'min' ? 'half' : x) : 'min'))
   const [preset, setPreset] = useState(null)
   const [recentVersion, setRecentVersion] = useState(0)
   const [pick, setPick] = useState(null) // 'center' | 'hub' while the user is placing a pin on the globe
@@ -93,8 +95,11 @@ export default function Workspace() {
         </Boundary>
       )}
       <aside aria-label="Analysis panel"
-        className={`panel absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-lg md:inset-y-3 md:left-3 md:right-auto md:w-[400px] md:rounded-sm ${sheet ? 'max-h-[62dvh]' : 'max-h-[72px]'} md:max-h-none`}>
-        <button className="mx-auto mt-2 h-1.5 w-12 shrink-0 rounded-full bg-white/25 md:hidden" aria-label={sheet ? 'Collapse panel' : 'Expand panel'} aria-expanded={sheet} onClick={() => setSheet(!sheet)} />
+        className={`panel absolute inset-x-0 bottom-0 z-10 flex flex-col rounded-t-lg md:inset-y-3 md:left-3 md:right-auto md:w-[400px] md:rounded-sm ${{ min: 'max-h-[76px]', half: 'max-h-[42dvh]', full: 'max-h-[88dvh]' }[sheetSize]} transition-[max-height] duration-200 md:max-h-none`}>
+        <div className="flex shrink-0 items-center justify-center gap-2 pt-1 md:hidden">
+          <button className="grid h-8 w-16 place-items-center" aria-label={sheetSize === 'full' ? 'Shrink panel' : 'Expand panel'} aria-expanded={sheetSize !== 'min'} onClick={() => setSheetSize((x) => (x === 'full' ? 'half' : 'full'))}><span aria-hidden className="h-1.5 w-12 rounded-full bg-white/25" /></button>
+          {sheetSize !== 'min' && <button className="absolute right-3 top-1 px-2 py-1 text-xs text-mute" onClick={() => setSheetSize('min')}>Show map</button>}
+        </div>
         <div className="shrink-0 p-4 pb-3"><PlaceSearch value={globePlace} onPick={(p) => { setPlace(p); setSheet(true) }} /></div>
         <div className="scroll-y min-h-0 flex-1 px-4 pb-5">
           {id ? (
@@ -102,13 +107,15 @@ export default function Workspace() {
               onLifeline={(did) => { if (!place) setPlace(placeFromAnalysis(a)); setSp({}); setPreset({ kind: 'lifeline', detectionId: did }); setTab('new') }} />
           ) : (
             <>
-              <div role="tablist" className="mb-4 flex gap-5 border-b border-hair">
+              <div role="tablist" aria-label="Workspace" onKeyDown={onTabKeys} className="mb-4 flex gap-5 border-b border-hair">
                 {[['new', 'New analysis'], ['recent', 'Recent']].map(([k, l]) => (
-                  <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[40px] border-b-2 text-sm ${tab === k ? 'border-gold text-gold' : 'border-transparent text-mute'}`}>{l}</button>
+                  <button key={k} role="tab" id={`ws-${k}`} aria-controls="ws-panel" tabIndex={tab === k ? 0 : -1} aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-[40px] border-b-2 text-sm ${tab === k ? 'border-gold text-gold' : 'border-transparent text-mute'}`}>{l}</button>
                 ))}
               </div>
+              <div id="ws-panel" role="tabpanel" aria-labelledby={`ws-${tab}`}>
               {tab === 'new' ? <ToolForm place={place || (a ? globePlace : null)} initial={preset} onSubmitted={(x) => { setCircle(null); open(x.id) }} pins={pins} pick={pick} onPick={(k) => { setPick(k); if (window.innerWidth < 768) setSheet(false) }} onClearPin={(k) => setPins((x) => ({ ...x, [k]: null }))} onCircle={setCircle} /> : <Recent onOpen={open} version={recentVersion} />}
               {tab === 'new' && !place && <p className="mt-3 text-xs text-faint">Search above to choose where to analyse.</p>}
+              </div>
             </>
           )}
         </div>
