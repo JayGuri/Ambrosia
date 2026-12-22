@@ -32,7 +32,9 @@ body {
 .panel { background: rgb(var(--ink-2) / .92); border: 1px solid rgb(var(--line) / .09); backdrop-filter: blur(8px); }
 .skeleton { background: linear-gradient(90deg, rgb(var(--line)/.04), rgb(var(--line)/.1), rgb(var(--line)/.04)); background-size: 200% 100%; animation: sk 1.4s linear infinite; border-radius: 4px; }
 @keyframes sk { to { background-position: -200% 0; } }
-.scroll-y { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--line)/.2) transparent; }
+/* position: relative so absolutely positioned descendants (sr-only labels, chart tooltips) are clipped by the
+   scroller instead of escaping it and stretching the document into blank, double-scrolling space. */
+.scroll-y { position: relative; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(var(--line)/.2) transparent; }
 .skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; z-index: 100; background: rgb(var(--gold)); color: #000; padding: 8px 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

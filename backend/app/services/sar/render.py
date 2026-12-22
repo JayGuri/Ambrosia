@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from rasterio import features
 from shapely.geometry import mapping, shape
 
@@ -57,13 +57,14 @@ def panel_png(pre_db: np.ndarray, post_db: np.ndarray, det: Detection, tile: int
              ("After (VV dB)", Image.fromarray(post_rgb)),
              ("Change (after - before)", Image.fromarray(_change(det.diff))),
              ("Detected flood", Image.fromarray(flood_rgb))]
-    pad, label_h = 12, 22
+    pad, label_h = 14, 30
+    font = ImageFont.load_default(size=18)
     canvas = Image.new("RGB", (4 * size[0] + 5 * pad, size[1] + label_h + 2 * pad), (11, 15, 25))
     draw = ImageDraw.Draw(canvas)
     for i, (label, img) in enumerate(tiles):
         x = pad + i * (size[0] + pad)
         canvas.paste(img.resize(size, Image.Resampling.NEAREST), (x, pad + label_h))
-        draw.text((x, pad), label, fill=(226, 232, 240))
+        draw.text((x, pad), label, fill=(226, 232, 240), font=font)
     return _png(canvas)
 
 
