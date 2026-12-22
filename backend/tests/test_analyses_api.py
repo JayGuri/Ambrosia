@@ -273,3 +273,39 @@ def test_detection_without_radar_is_refused_before_spending_quota(authed, monkey
         raise UpstreamError("Planetary Computer", "HTTP 503")
     monkeypatch.setattr(pc, "search", down)  # an outage skips the check; the job reports it
     assert authed.post("/api/analyses", json=detection_payload()).status_code == 202
+
+    from app.security import precheck_limiter
+    for _ in range(precheck_limiter.limit):
+        precheck_limiter.hit(authed.get("/api/auth/me").json()["user"]["id"])
+    r = authed.post("/api/analyses", json=detection_payload())  # pre-checks are bounded too
+    assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
+
+
+def test_share_link_is_owner_controlled_and_revocable(authed, fake_runner):
+    from tests.conftest import signup
+    aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+    assert authed.get(f"/api/analyses/{aid}").json()["analysis"]["share_token"] is None  # private by default
+    token = authed.post(f"/api/analyses/{aid}/share").json()["share_token"]
+    assert authed.post(f"/api/analyses/{aid}/share").json()["share_token"] == token  # idempotent
+    authed.post("/api/auth/logout")
+    anon = authed.get(f"/api/shared/{token}")
+    assert anon.status_code == 200 and anon.json()["analysis"]["id"] == aid
+    assert "share_token" not in anon.json()["analysis"]  # readers cannot see or reuse owner fields
+    f = authed.get(f"/api/shared/{token}/files/overlay.png")
+    assert f.status_code == 200 and f.headers["cache-control"] == "no-store"
+
+    signup(authed, "mallory@example.org")  # someone else cannot share or revoke it
+    assert authed.post(f"/api/analyses/{aid}/share").status_code == 404
+    assert authed.delete(f"/api/analyses/{aid}/share").status_code == 404
+    authed.post("/api/auth/logout")
+    authed.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"})
+    assert authed.delete(f"/api/analyses/{aid}/share").status_code == 204
+    assert authed.get(f"/api/shared/{token}").status_code == 404
+    assert authed.get(f"/api/shared/{token}/files/overlay.png").status_code == 404
+    assert authed.get("/api/shared/short").status_code == 404
+
+
+def test_archive_search_matches_title_and_place(authed, fake_runner):
+    authed.post("/api/analyses", json=detection_payload())
+    assert len(authed.get("/api/analyses", params={"q": "larkana"}).json()["items"]) == 1
+    assert authed.get("/api/analyses", params={"q": "100%_"}).json()["items"] == []  # wildcards are literal

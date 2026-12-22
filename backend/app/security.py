@@ -151,6 +151,8 @@ login_limiter = SlidingLimiter(_s.login_max_failures, _s.login_window_s)
 # lockout DoS needs a large botnet).
 ip_limiter = SlidingLimiter(_s.login_max_failures * 5, _s.login_window_s)
 account_limiter = SlidingLimiter(_s.login_max_failures * 10, _s.login_window_s)
+# Detection radar pre-checks are free for the user but cost upstream calls: 20 an hour per account.
+precheck_limiter = SlidingLimiter(20, 3600)
 
 
 def client_ip(request: Request) -> str:

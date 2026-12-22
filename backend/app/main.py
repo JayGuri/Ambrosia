@@ -146,7 +146,7 @@ def create_app() -> FastAPI:
             db_ok = False
         return {"status": "ok" if db_ok else "degraded", "version": VERSION, "checks": {"db": db_ok}}
 
-    for r in (auth.router, places.router, analyses.router, forecast.router, billing.router):
+    for r in (auth.router, places.router, analyses.router, analyses.shared_router, forecast.router, billing.router):
         app.include_router(r, prefix="/api")
 
     if s.static_dir and Path(s.static_dir, "index.html").exists():

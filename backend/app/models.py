@@ -67,6 +67,8 @@ class Analysis(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    # Opt-in read-only link (/s/<token>); None = private. Revoking clears it, so old links 404.
+    share_token: Mapped[str | None] = mapped_column(String(43), unique=True)
 
     user: Mapped[User] = relationship(back_populates="analyses")
     files: Mapped[list[AnalysisFile]] = relationship(back_populates="analysis", cascade="all, delete-orphan",

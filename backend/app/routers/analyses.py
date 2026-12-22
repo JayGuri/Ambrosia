@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import secrets
 import threading
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Response
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app import (
@@ -18,7 +19,7 @@ from app.db import get_db
 from app.errors import AnalysisError, ApiError
 from app.models import Analysis, AnalysisFile, User, utcnow
 from app.schemas import AnalysisIn, title_for
-from app.security import claim_quota, current_user, daily_limit, effective_plan, refund_quota
+from app.security import claim_quota, current_user, daily_limit, effective_plan, precheck_limiter, refund_quota
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 _create_lock = threading.Lock()  # makes the active-count check, quota claim and insert one step
@@ -35,10 +36,13 @@ def summary(a: Analysis) -> dict:
             "headline": a.headline, "level": a.level, "created_at": _iso(a.created_at), "finished_at": _iso(a.finished_at)}
 
 
-def detail(a: Analysis) -> dict:
-    return {**summary(a), "params": a.params, "stage": a.stage, "progress": a.progress, "result": a.result,
-            "started_at": _iso(a.started_at),
-            "error": {"code": a.error_code, "message": a.error_message} if a.status == "failed" else None}
+def detail(a: Analysis, owner: bool = True) -> dict:
+    d = {**summary(a), "params": a.params, "stage": a.stage, "progress": a.progress, "result": a.result,
+         "started_at": _iso(a.started_at),
+         "error": {"code": a.error_code, "message": a.error_message} if a.status == "failed" else None}
+    if owner:
+        d["share_token"] = a.share_token
+    return d
 
 
 def owned(db: Session, user: User, analysis_id: str) -> Analysis:
@@ -56,7 +60,14 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
         # Known before queuing: refuse without creating a doomed job or spending the user's quota.
         raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")
     if req.kind == "detection":
+        # Cheap refusals first, so the (free) upstream pre-check only runs for a request that could be queued.
+        if user.usage_day == utcnow().date() and user.usage_count >= daily_limit(user):
+            raise ApiError(429, "quota_exceeded", f"You've used all {daily_limit(user)} analyses on the {user.plan} plan "
+                                                  "today. Upgrade or try again tomorrow.")
+        if wait := precheck_limiter.acquire(user.id):
+            raise ApiError(429, "rate_limited", f"Too many detection attempts. Try again in {wait // 60 + 1} minutes.")
         from app.services.sar.run import precheck
+        db.commit()  # end the read transaction: no pooled connection held across the network calls
         try:
             precheck(req.params.model_dump(mode="json"))
         except AnalysisError as e:
@@ -93,19 +104,24 @@ def list_analyses(
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"] | None = None,
     limit: int = Query(20, ge=1, le=50),
     before: datetime | None = None,
+    q: str | None = Query(None, max_length=100),
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    q = select(Analysis).where(Analysis.user_id == user.id)
+    sel = select(Analysis).where(Analysis.user_id == user.id)
     if kind:
-        q = q.where(Analysis.kind == kind)
+        sel = sel.where(Analysis.kind == kind)
     if status:
-        q = q.where(Analysis.status == status)
+        sel = sel.where(Analysis.status == status)
+    if q and q.strip():
+        term = q.strip()
+        sel = sel.where(or_(Analysis.title.icontains(term, autoescape=True),
+                            Analysis.place_name.icontains(term, autoescape=True)))
     if before:
         if before.tzinfo:
             before = before.astimezone(UTC).replace(tzinfo=None)
-        q = q.where(Analysis.created_at < before)
-    rows = db.scalars(q.order_by(Analysis.created_at.desc()).limit(limit + 1)).all()
+        sel = sel.where(Analysis.created_at < before)
+    rows = db.scalars(sel.order_by(Analysis.created_at.desc()).limit(limit + 1)).all()
     items = rows[:limit]
     return {"items": [summary(a) for a in items],
             "next_before": _iso(items[-1].created_at) if len(rows) > limit else None}
@@ -141,11 +157,56 @@ def delete(analysis_id: str, user: User = Depends(current_user), db: Session = D
     return Response(status_code=204)
 
 
-@router.get("/{analysis_id}/files/{name}")
-def get_file(analysis_id: str, name: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
-    owned(db, user, analysis_id)
+@router.post("/{analysis_id}/share")
+def share(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    """Turn on a read-only link. Idempotent: the same link until it is revoked."""
+    a = owned(db, user, analysis_id)
+    if a.status != "succeeded":
+        raise ApiError(409, "conflict", "Only finished analyses can be shared.")
+    if not a.share_token:
+        a.share_token = secrets.token_urlsafe(24)
+        db.commit()
+    return {"share_token": a.share_token}
+
+
+@router.delete("/{analysis_id}/share", status_code=204)
+def unshare(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    owned(db, user, analysis_id).share_token = None
+    db.commit()
+    return Response(status_code=204)
+
+
+def _file(db: Session, analysis_id: str, name: str, cache: str) -> Response:
     f = db.scalar(select(AnalysisFile).where(AnalysisFile.analysis_id == analysis_id, AnalysisFile.name == name))
     if f is None:
         raise ApiError(404, "not_found", "File not found.")
     return Response(f.data, media_type=f.content_type,
-                    headers={"Cache-Control": "private, max-age=86400", "Content-Disposition": f'inline; filename="{name}"'})
+                    headers={"Cache-Control": cache, "Content-Disposition": f'inline; filename="{name}"'})
+
+
+shared_router = APIRouter(prefix="/shared", tags=["shared"])
+
+
+def _shared(db: Session, token: str) -> Analysis:
+    a = db.scalar(select(Analysis).where(Analysis.share_token == token)) if 20 <= len(token) <= 43 else None
+    if a is None:
+        raise ApiError(404, "not_found", "This link is not valid. It may have been turned off by its owner.")
+    return a
+
+
+@shared_router.get("/{token}")
+def shared_get(token: str, db: Session = Depends(get_db)) -> dict:
+    return {"analysis": detail(_shared(db, token), owner=False)}
+
+
+@shared_router.get("/{token}/files/{name}")
+def shared_file(token: str, name: str, db: Session = Depends(get_db)) -> Response:
+    # no-store: a revoked link must stop working at once, not after a cache lifetime
+    return _file(db, _shared(db, token).id, name, "no-store")
+
+
+@router.get("/{analysis_id}/files/{name}")
+def get_file(analysis_id: str, name: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> Response:
+    owned(db, user, analysis_id)
+    return _file(db, analysis_id, name, "private, max-age=86400")
+
