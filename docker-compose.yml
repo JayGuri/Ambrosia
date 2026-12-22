@@ -1,0 +1,33 @@
+# Production-like stack: the app image plus Postgres.  JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
+# Optional keys (Google sign-in, Razorpay, Anthropic) go in backend/.env; see backend/.env.example.
+services:
+  app:
+    build: .
+    ports: ["${APP_PORT:-8000}:8000"]
+    environment:
+      ENV: prod
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to 32+ random characters}
+      DATABASE_URL: postgresql+psycopg://ambrosia:${POSTGRES_PASSWORD:-ambrosia}@db:5432/ambrosia
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8000}
+    env_file:
+      - path: backend/.env
+        required: false
+    volumes: ["cache:/data"]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ambrosia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ambrosia}
+      POSTGRES_DB: ambrosia
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ambrosia"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+volumes:
+  cache:
+  pg:

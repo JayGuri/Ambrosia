@@ -1,0 +1,25 @@
+# Only backend/ and frontend/ go into the image; never secrets, local data or caches.
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.claude
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/dist
+frontend/public/cesium
+frontend/e2e
+frontend/.playwright-mcp
+backend/.venv
+backend/.cache
+backend/data
+backend/ml/data
+backend/tests
+api
+mongo
+docs
+Flood-infra
+Forecasting_Model
+ingestion
