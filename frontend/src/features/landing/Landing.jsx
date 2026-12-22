@@ -35,14 +35,14 @@ function Pricing() {
   const { data, error, loading, reload } = useQuery(() => billing.plans(), [])
   return (
     <section id="pricing" className="mx-auto max-w-6xl px-6 py-24">
-      <h2 className="display text-4xl sm:text-5xl">Plans</h2>
+      <h2 className="display text-4xl sm:text-5xl">{data && !data.enabled ? 'Free to use' : 'Plans'}</h2>
       {loading && <div className="mt-10 grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-56" />)}</div>}
       {error && <div className="mt-8"><ErrorState error={error} onRetry={reload} title="Pricing is unavailable right now" /></div>}
       {data && (
         <>
-          {!data.enabled && <p className="mt-3 text-sm text-mute">Billing is not configured on this deployment, so paid plans cannot be purchased yet.</p>}
+          {/* Without billing there is nothing to buy, so only the free plan is shown. */}
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
-            {data.plans.map((p) => (
+            {data.plans.filter((p) => data.enabled || !p.price_inr).map((p) => (
               <div key={p.id} className="flex flex-col border border-hair bg-ink-2 p-6">
                 <h3 className="display text-3xl">{p.name}</h3>
                 <p className="mt-2 font-mono text-2xl text-gold">{p.price_inr ? `₹${p.price_inr.toLocaleString()}` : 'Free'}{p.price_inr ? <span className="text-sm text-faint"> /month</span> : null}</p>
