@@ -19,16 +19,21 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
            "https://overpass.private.coffee/api/interpreter")
 
 
-def overpass(query: str, timeout: float = 120) -> dict[str, Any]:
-    """Run an Overpass QL query, trying each public mirror in turn. Responses are cached on disk."""
+def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, Any]:
+    """Run an Overpass QL query, trying each public mirror in turn, within `budget` seconds overall so a hung
+    mirror can't stall a user's analysis for minutes. Responses are cached on disk."""
     cache = get_settings().http_cache / "overpass"
+    deadline = time.monotonic() + budget
     last: Exception | None = None
     for attempt, url in enumerate(MIRRORS * 2):  # public mirrors 502 in bursts; a second pass usually succeeds
+        remaining = deadline - time.monotonic()
+        if remaining < 5:
+            break
         if attempt == len(MIRRORS):
             time.sleep(4)
         try:
             out = request_json("POST", url, service="OpenStreetMap", data={"data": query}, cache_dir=cache,
-                               retries=0, timeout=timeout)
+                               retries=0, timeout=min(timeout, remaining))
         except (UpstreamError, ValueError) as exc:  # ValueError: mirror returned an HTML error page
             log.info("overpass mirror %s failed: %s", url, exc)
             last = exc
@@ -132,7 +137,7 @@ def admin_units(bbox: list[float], min_units: int = 3, max_units: int = 40) -> t
     if level is None:
         return None
     ids = ",".join(str(el["id"]) for el in by_level[level])
-    data = overpass(f"[out:json][timeout:120];rel(id:{ids});out geom;", timeout=180)
+    data = overpass(f"[out:json][timeout:120];rel(id:{ids});out geom;", timeout=120, budget=240)
     units = []
     for rel in data.get("elements", []):
         geom = _relation_polygon(rel)

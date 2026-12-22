@@ -206,6 +206,9 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     ctx.report("Fetching 72 h rain forecast", 0.8)
     centers = [(u["geometry"].representative_point().y, u["geometry"].representative_point().x) for u in units]
     rains = rain_72h(centers)
+    if all(r is None for r in rains):
+        caveats.append("The rain forecast could not be fetched, so forecast rain is left out of the hazard score.")
+    ctx.report("Counting hospitals", 0.88)
     try:
         hospitals_pts = osm.points(bbox, ['["amenity"="hospital"]', '["healthcare"="hospital"]'])
     except UpstreamError:
