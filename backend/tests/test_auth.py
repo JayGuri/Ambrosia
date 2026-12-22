@@ -1,3 +1,5 @@
+import pytest
+
 from tests.conftest import signup
 
 
@@ -112,6 +114,27 @@ def test_google_does_not_link_onto_password_account(client, monkeypatch):
     r = client.get("/api/auth/google/callback?code=c&state=st", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/login?error=account_exists"
     assert "ambrosia_session" not in r.headers.get("set-cookie", "")
+
+
+@pytest.mark.parametrize(("asked", "lands"), [
+    ("/app/analyses/abc?x=1", "/app/analyses/abc?x=1"),
+    ("https://evil.example", "/app"), ("//evil.example", "/app"), ("/app.evil", "/app"), ("/app/\\evil", "/app"), ("/app/\n", "/app"),
+])
+def test_google_signs_up_and_returns_to_the_page_asked_for(client, monkeypatch, asked, lands):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.config import get_settings
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(get_settings(), "google_client_id", "cid")
+    monkeypatch.setattr(get_settings(), "google_client_secret", "csecret")
+    monkeypatch.setattr(auth_router, "request_json", lambda method, url, **kw: {"access_token": "t"} if "token" in url else
+                        {"sub": "g-9", "email": "new@example.org", "email_verified": True, "name": "N"})
+    r = client.get("/api/auth/google/start", params={"next": asked}, follow_redirects=False)
+    state = parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
+    r = client.get("/api/auth/google/callback", params={"code": "c", "state": state}, follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == lands
+    assert client.get("/api/auth/me").json()["user"]["auth_provider"] == "google"
 
 
 def test_body_limit_counts_bytes_without_content_length(client):

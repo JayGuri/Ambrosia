@@ -38,7 +38,8 @@ describe('<AuthForm mode=signup>', () => {
   })
   it('shows Google only when the provider is enabled', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(200, { google: true })))
-    render(<MemoryRouter><AuthForm mode="login" /></MemoryRouter>)
-    expect(await screen.findByText('Continue with Google')).toBeInTheDocument()
+    render(<MemoryRouter initialEntries={['/login?next=%2Fapp%2Farchive']}><AuthForm mode="login" /></MemoryRouter>)
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Continue with Google' }).parentElement).not.toHaveClass('invisible'))
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toHaveAttribute('href', '/api/auth/google/start?next=%2Fapp%2Farchive')
   })
 })

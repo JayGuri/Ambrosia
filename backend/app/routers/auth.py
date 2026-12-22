@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 import smtplib
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import jwt
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select
@@ -306,8 +307,13 @@ def _redirect_uri() -> str:
     return f"{get_settings().frontend_url.rstrip('/')}/api/auth/google/callback"
 
 
+def _app_path(path: str) -> str:
+    """Where to land after signing in. Only our own app pages, so the link can't send anyone to another site."""
+    return path if re.fullmatch(r"/app(?:[/?][!-~]*)?", path) and "\\" not in path else "/app"
+
+
 @router.get("/google/start")
-def google_start() -> RedirectResponse:
+def google_start(next: str = Query("/app", max_length=1000)) -> RedirectResponse:
     s = get_settings()
     if not s.google_enabled:
         raise ApiError(503, "provider_disabled", "Google sign-in is not configured on this server.")
@@ -315,16 +321,19 @@ def google_start() -> RedirectResponse:
     query = urlencode({"client_id": s.google_client_id, "redirect_uri": _redirect_uri(), "response_type": "code",
                        "scope": "openid email profile", "state": state, "prompt": "select_account"})
     resp = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{query}", status_code=302)
-    resp.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, secure=s.secure_cookies, samesite="lax", path="/")
+    resp.set_cookie(STATE_COOKIE, f"{state}:{quote(_app_path(next), safe='')}", max_age=600, httponly=True,
+                    secure=s.secure_cookies, samesite="lax", path="/")
     return resp
 
 
 @router.get("/google/callback")
 def google_callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)) -> RedirectResponse:
     s = get_settings()
-    fail = RedirectResponse("/login?error=oauth_failed", status_code=302)
+    expected, _, dest = request.cookies.get(STATE_COOKIE, "").partition(":")
+    dest = _app_path(unquote(dest))
+    back = "" if dest == "/app" else f"&next={quote(dest, safe='')}"
+    fail = RedirectResponse(f"/login?error=oauth_failed{back}", status_code=302)
     fail.delete_cookie(STATE_COOKIE, path="/")
-    expected = request.cookies.get(STATE_COOKIE)
     if not (s.google_enabled and code and state and expected and secrets.compare_digest(state, expected)):
         return fail
     try:
@@ -344,7 +353,7 @@ def google_callback(request: Request, code: str = "", state: str = "", db: Sessi
         # Local signups don't prove email ownership, so linking Google onto one could hand a squatter's
         # account (and password) to the real owner, or vice versa. Ask them to use their password instead.
         if user is not None and (user.password_hash is not None or user.google_sub is not None):
-            return RedirectResponse("/login?error=account_exists", status_code=302)
+            return RedirectResponse(f"/login?error=account_exists{back}", status_code=302)
     if user is None:
         user = User(email=info["email"].lower(), name=info.get("name"), auth_provider="google")
         db.add(user)
@@ -352,7 +361,7 @@ def google_callback(request: Request, code: str = "", state: str = "", db: Sessi
     user.name = user.name or info.get("name")
     db.commit()
 
-    resp = RedirectResponse("/app", status_code=302)
+    resp = RedirectResponse(dest, status_code=302)
     resp.delete_cookie(STATE_COOKIE, path="/")
     issue_session(resp, user)
     remember_device(resp, user)

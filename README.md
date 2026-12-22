@@ -144,7 +144,9 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 
 1. Create a free Postgres database at [neon.tech](https://neon.tech) and copy its pooled connection string.
 2. In Render choose **New > Blueprint**, pick this repository, and fill in `DATABASE_URL` (the Neon string) and `FRONTEND_URL` (the `https://….onrender.com` address Render shows). `render.yaml` sets everything else; migrations run on start.
-3. Optional: SMTP settings for password-reset emails, Google sign-in keys.
+3. Optional: SMTP settings for password-reset emails, and Google sign-in (below).
+
+**Google sign-in** is free and takes about five minutes. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project and set up the consent screen as **External**. Add a **Web application** client whose authorised redirect URI is `<FRONTEND_URL>/api/auth/google/callback`. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then publish the app under **Audience** so that anyone can sign in. The button appears once both values are set.
 
 **Check the client address** after the first deploy, because login limits are kept per address: sign in with a wrong password a few times, once with the header `X-Forwarded-For: 1.2.3.4`, and from a second network (a phone off Wi-Fi). Each network should be limited on its own, and the forged header should change nothing. If all visitors share one limit, the edge adds more than one entry: raise `PROXY_HOPS`.
 
@@ -169,7 +171,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 138 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 144 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
 cd frontend && npm run lint && npm test && npm run build   # 37 tests
 ```

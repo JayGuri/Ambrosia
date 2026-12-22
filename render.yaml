@@ -35,6 +35,11 @@ services:
       # Optional: a public contact address for the footer and sign-in help (strongly suggested without SMTP).
       - key: VITE_CONTACT_EMAIL
         sync: false
+      # Optional: "Continue with Google" (README, "Google sign-in").
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # Optional: password-reset emails (any SMTP provider's free tier works; see backend/.env.example).
       - key: SMTP_HOST
         sync: false
