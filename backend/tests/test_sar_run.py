@@ -109,3 +109,13 @@ def test_invalid_boundary_is_rejected_not_repaired(authed, archive):
     p["params"]["place"]["boundary"] = {"type": "Polygon", "coordinates": [bowtie]}
     r = authed.post("/api/analyses", json=p)
     assert r.status_code == 422 and "invalid" in r.json()["error"]["message"]
+
+
+def test_overview_level_keeps_at_least_2x2_source_pixels_per_grid_pixel():
+    from app.services.raster import overview_level
+    factors = [2, 4, 8, 16, 32, 64]
+    assert overview_level(10, factors, 82) == 1     # 40 m overview for an ~80 m grid
+    assert overview_level(10, factors, 20) is None  # the 20 m target grid reads full resolution
+    assert overview_level(10, factors, 39) is None  # a 20 m overview would leave less than 2x2 per pixel
+    assert overview_level(10, factors, 40) == 0
+    assert overview_level(10, [], 500) is None      # no overviews in the file

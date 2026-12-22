@@ -69,11 +69,26 @@ def make_grid(bbox: list[float] | tuple[float, ...], target_m: float, max_px: in
     return Grid((w, s, e, n), max(1, round(width_m / res)), max(1, round(height_m / res)))
 
 
+def overview_level(src_res_m: float, factors: list[int], grid_res_m: float) -> int | None:
+    """Index of the coarsest overview that still puts at least 2×2 source pixels into each grid pixel, or None
+    for full resolution. Reading a 10 m radar scene in full for an 80 m grid cost ~160 MB and most of the time."""
+    best = None
+    for i, f in enumerate(factors):
+        if src_res_m * f * 2 <= grid_res_m:
+            best = i
+    return best
+
+
 def read(href: str, grid: Grid, *, resampling: Resampling = Resampling.average,
-         band: int = 1, nodata: float | None = None) -> np.ndarray:
+         band: int = 1, nodata: float | None = None, overviews: bool = True) -> np.ndarray:
     """Warp one band of a (remote) raster onto `grid` as float32 with NaN where there is no data."""
     try:
-        with rasterio.open(href) as src:
+        level = None
+        if overviews:
+            with rasterio.open(href) as src:
+                if src.crs and src.crs.is_projected and src.crs.linear_units in ("metre", "meter"):
+                    level = overview_level(src.res[0], src.overviews(band), grid.resolution_m)
+        with rasterio.open(href, **({"overview_level": level} if level is not None else {})) as src:
             src_nodata = nodata if nodata is not None else src.nodata
             with WarpedVRT(src, crs="EPSG:4326", transform=grid.transform, width=grid.width, height=grid.height,
                            resampling=resampling, src_nodata=src_nodata, nodata=np.nan, dtype="float32",
