@@ -65,7 +65,7 @@ function Risk({ a }) {
   return (
     <>
       <p className="text-sm text-mute">Score = {Math.round(r.weights.hazard * 100)}% hazard + {Math.round(r.weights.exposure * 100)}% exposure + {Math.round(r.weights.vulnerability * 100)}% vulnerability, over {r.districts.length} {r.unit_label || 'units'}.</p>
-      <Chart title="Risk score by district" h={Math.max(240, Math.min(r.districts.length, 20) * 28)} desc="Ranked horizontal bars of district risk score">
+      <Chart title={`Risk score by ${r.unit_label || "district"}`} h={Math.max(240, Math.min(r.districts.length, 20) * 28)} desc="Ranked horizontal bars of district risk score">
         <BarChart data={r.districts.slice(0, 20)} layout="vertical" margin={{ left: 20 }}><CartesianGrid stroke="#ffffff10" horizontal={false} /><XAxis type="number" domain={[0, 100]} {...AX} /><YAxis type="category" dataKey="name" width={110} {...AX} /><Tooltip {...TT} />
           <Bar dataKey="score" name="Score">{r.districts.slice(0, 20).map((d) => <Cell key={d.id} fill={LEVEL_HEX[d.level]} />)}</Bar></BarChart>
       </Chart>
