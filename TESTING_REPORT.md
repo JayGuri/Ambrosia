@@ -7,11 +7,11 @@ State on 22 December 2026, branch `revival`.
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && ruff check .` | clean |
-| Backend tests | `cd backend && pytest -q` | **83 passed**, 1 `live` deselected |
+| Backend tests | `cd backend && pytest -q` | **133 passed**, 1 `live` deselected |
 | Backend coverage | `pytest --cov=app` | **83 %** of `app/`; **90 %** excluding the live-network adapters (`http`, `osm`, `pc`, `places`: 24–38 %, exercised by live runs) |
 | Live detection | `pytest -q -m live` | `test_live_sindh_2022` passes against Planetary Computer |
 | Frontend lint | `npm run lint` | clean |
-| Frontend tests | `npm test` | **21 passed** (API client, guard, session, validation, area limits, outline handoff) |
+| Frontend tests | `npm test` | **34 passed** (API client, report map, guard, session, validation, area limits, outline handoff) |
 | Frontend build | `npm run build` | passes |
 | Dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
 | E2E smoke | `npm run e2e` | 4 specs: landing, inline login validation, guard redirect, 404 |
@@ -69,3 +69,17 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 - **Overpass mirrors.** They are slow or refuse requests at times. Analyses then fail with `upstream_unavailable` and a retry, rather than hanging.
 - **Flat floodplains.** On very flat ground (Indus plain) the low-lying share saturates at 100 % in every unit, so hazard is then separated by recurrence and rain alone.
 - **Facility labels.** They appear only below 4.5 km camera height, to keep dense cities readable.
+
+## Free-tier host: 512 MB, 0.1 CPU (22 Dec 2026)
+
+One container, all four analyses in a row on real data, no out-of-memory kill:
+
+| Analysis | At 0.1 CPU | At 1 CPU |
+|---|---|---|
+| Detection, Larkana 2022 | 128 s | 55 s |
+| District risk, Kolhapur | 7 min | 163 s |
+| Forecast, Karachi | about 10 s | about 10 s |
+| Lifeline, Vashi | about 110 s | 179 s |
+
+Lifeline time depends mostly on how busy Overpass is. Peak memory was 455 MiB at 0.1 CPU and 475 MiB at 1 CPU: the
+margin is thin, so keep one job worker. Denser road networks and larger boundary files than these are untested.

@@ -77,6 +77,16 @@ An independent reviewer walked the production build as a first-time user (`revie
 - **J. Content:** the landing page shows a real Larkana 2022 detection panel and its figures; Methodology explains how to read each level.
 - **K. Deployment:** `render.yaml` (free web service + Neon Postgres, one job worker); `deploy/vm/compose.caddy.yml` for any VM with HTTPS; the image honours `PORT`; a "starting the server" notice on cold starts; Overpass retries patiently across mirrors within its time budget.
 
+## Round 2 (22 Dec 2026)
+
+Findings in `reviews/round-2.md`. All 15 addressed except R2-11 (the phone sheet already opens at 42%; unchanged).
+
+- **Memory:** radar and terrain read from overviews; national boundary files decoded one feature at a time (India's sub-districts took ~300 MB as Python objects); two malloc arenas.
+- **Basemap:** CARTO's tiles now need an API key. Without a Cesium token the globe uses NASA GIBS, then OpenStreetMap when zoomed in. OSM's servers are for light use only.
+- **Reports:** a street map with the result for detection, risk and lifeline; both detection periods in the header.
+- **Workspace:** cut-off and detour facilities fly the globe to themselves; "whole globe" centres in the clear area.
+- **Accounts:** per-device login limits, `PROXY_HOPS` for the client address behind a proxy.
+
 ## Deviations from the plan
 
 | Plan | Built | Why |

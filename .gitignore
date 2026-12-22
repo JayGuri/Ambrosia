@@ -60,3 +60,5 @@ frontend/playwright-report/
 
 .claude/
 backend/ml/data/*.log
+
+*.stackdump
