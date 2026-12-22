@@ -10,7 +10,7 @@ See where the water is, which days ahead look like past floods, which districts 
 
 ### [Open the live app](https://ambrosia-y67n.onrender.com)
 
-[![CI](https://github.com/JayGuri/LastStrawHackX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JayGuri/LastStrawHackX/actions/workflows/ci.yml)
+[![CI](https://github.com/JayGuri/Ambrosia/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JayGuri/Ambrosia/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![React 18](https://img.shields.io/badge/UI-React_18-61DAFB)

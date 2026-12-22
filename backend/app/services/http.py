@@ -22,7 +22,7 @@ from app.errors import AnalysisError
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "AMBROSIA-flood-intelligence/2.0 (+https://github.com/JayGuri/LastStrawHackX)"
+USER_AGENT = "AMBROSIA-flood-intelligence/2.0 (+https://github.com/JayGuri/Ambrosia)"
 _FEATURES = re.compile(r'"features"\s*:\s*\[')
 _client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), headers={"User-Agent": USER_AGENT},
                        follow_redirects=True)
