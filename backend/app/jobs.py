@@ -14,16 +14,15 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 
 from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis, AnalysisFile, User, utcnow
-from app.security import effective_plan, refund_quota
+from app.security import REFUND_CAP, effective_plan, refund_capped  # noqa: F401  (REFUND_CAP re-exported)
 
 log = logging.getLogger(__name__)
 
@@ -62,16 +61,10 @@ class JobContext:
 # Refund only failures nobody can trigger on purpose: a provider outage, a server restart, a missing runner.
 # Timeouts and unexpected errors can follow from the input (a huge or odd area), so they still count.
 REFUNDED = {"upstream_unavailable", "interrupted", "unsupported"}
-REFUND_CAP = 5  # per user per day, so no failure code, however triggered, gives unlimited free runs
 
 
 def _refund(db, a: Analysis) -> None:
-    day = a.created_at.date()
-    refunded = db.scalar(select(func.count()).select_from(Analysis).where(
-        Analysis.user_id == a.user_id, Analysis.status == "failed", Analysis.error_code.in_(REFUNDED),
-        Analysis.created_at >= datetime.combine(day, datetime.min.time())))
-    if refunded <= REFUND_CAP:  # counts this one
-        refund_quota(db, a.user_id, day)
+    refund_capped(db, a.user_id, a.created_at.date())
 
 
 class Cancelled(AnalysisError):

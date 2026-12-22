@@ -46,6 +46,7 @@ export function validate(kind, place, f) {
   if (kind === 'detection') {
     Object.assign(e, validateWindows(f))
   }
+  if (kind !== 'forecast' && place.bbox && bboxKm2(place.bbox) < 1) e.place = `${place.name} is smaller than 1 km² (a building or street?). Choose a town, district or region.`
   if (LIMITS_KM2[kind] && place.bbox && bboxKm2(place.bbox) > LIMITS_KM2[kind]) {
     e.place = `This area spans ${Math.round(bboxKm2(place.bbox)).toLocaleString()} km². ${LABEL[kind]} supports up to ${LIMITS_KM2[kind].toLocaleString()} km², so choose a smaller place.`
   }
@@ -76,6 +77,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
   const dets = useQuery(() => (kind === 'lifeline' ? analyses.list({ kind: 'detection', status: 'succeeded', limit: 50 }) : Promise.resolve(null)), [kind])
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const win = (w, k) => (e) => set(w, { ...f[w], [k]: e.target.value })
+  const blocker = Object.values(validate(kind, place, f))[0] // the first reason Run is off, shown beside it
 
   async function submit(e) {
     e.preventDefault()
@@ -158,7 +160,8 @@ export default function ToolForm({ place, onSubmitted, initial }) {
           </div>
         </fieldset>
       )}
-      <Button type="submit" loading={busy} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
+      <Button type="submit" loading={busy} disabled={!!blocker} aria-describedby={blocker ? 'run-blocker' : undefined} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
+      {blocker && <p id="run-blocker" className="text-center text-xs text-sev-moderate">{blocker}</p>}
       <Usage />
     </form>
   )

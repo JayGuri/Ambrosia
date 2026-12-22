@@ -193,7 +193,8 @@ def test_refunds_are_capped_per_day(authed, monkeypatch):
         raise AnalysisError("upstream_unavailable", "Planetary Computer is down.")
     monkeypatch.setitem(jobs.RUNNERS, "detection", down)
     for _ in range(jobs.REFUND_CAP + 2):
-        authed.post("/api/analyses", json=detection_payload())
+        aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+        assert authed.delete(f"/api/analyses/{aid}").status_code in (200, 204)  # deleting must not reset the cap
     assert _usage(authed) == 2  # the first REFUND_CAP outages are free, later ones count
 
 
@@ -256,3 +257,19 @@ def test_cancel_is_owner_only(client, authed, fake_runner):
     client.cookies.clear()
     signup(client, "other@example.org")
     assert client.post(f"/api/analyses/{aid}/cancel").status_code == 404
+
+
+@pytest.mark.precheck
+def test_detection_without_radar_is_refused_before_spending_quota(authed, monkeypatch, fake_runner):
+    from app.services import pc
+    from app.services.http import UpstreamError
+    monkeypatch.setattr(pc, "search", lambda *a, **k: [])
+    r = authed.post("/api/analyses", json=detection_payload())
+    assert r.status_code == 422 and r.json()["error"]["code"] == "no_scenes"
+    assert "reference period" in r.json()["error"]["message"]
+    assert _usage(authed) == 0 and authed.get("/api/analyses").json()["items"] == []
+
+    def down(*a, **k):
+        raise UpstreamError("Planetary Computer", "HTTP 503")
+    monkeypatch.setattr(pc, "search", down)  # an outage skips the check; the job reports it
+    assert authed.post("/api/analyses", json=detection_payload()).status_code == 202

@@ -18,4 +18,5 @@ ignore = ["S101", "B008", "S311"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:warnings -m \"not live\""
-markers = ["live: hits real upstream data services (deselect with -m 'not live')"]
+markers = ["live: hits real upstream data services (deselect with -m 'not live')",
+           "precheck: runs the real detection radar pre-check (with a faked STAC search)"]

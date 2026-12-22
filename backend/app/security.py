@@ -214,6 +214,20 @@ def claim_quota(db: Session, user: User) -> bool:
     return claimed
 
 
+REFUND_CAP = 5  # per user per day, so no failure code, however triggered, gives unlimited free runs
+
+
+def refund_capped(db: Session, user_id: str, day: date) -> bool:
+    """Refund one unit unless the user already had REFUND_CAP refunds that day. One atomic UPDATE. Caller commits."""
+    took = db.execute(update(User).where(User.id == user_id, or_(User.refund_day.is_(None), User.refund_day != day,
+                                                                 User.refund_count < REFUND_CAP))
+                      .values(refund_count=case((User.refund_day == day, User.refund_count + 1), else_=1),
+                              refund_day=day)).rowcount
+    if took:
+        refund_quota(db, user_id, day)
+    return bool(took)
+
+
 def refund_quota(db: Session, user_id: str, day: date) -> None:
     """Give back one unit of `day`'s quota (no-op once the day has rolled over). The caller commits."""
     db.execute(update(User).where(User.id == user_id, User.usage_day == day, User.usage_count > 0)

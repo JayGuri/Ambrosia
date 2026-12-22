@@ -84,10 +84,22 @@ def language(accept_language: str | None) -> str:
 def search(q: str, limit: int = 6, lang: str = "en") -> list[dict[str, Any]]:
     items = _throttled_get("/search", {"q": q, "format": "jsonv2", "limit": limit, "polygon_geojson": 1,
                                        "polygon_threshold": 0.0005, "addressdetails": 0, "accept-language": lang})
-    # Areas with real boundaries first — they are what analyses need.
-    items.sort(key=lambda i: (i.get("geojson", {}).get("type") not in ("Polygon", "MultiPolygon"),
-                              -float(i.get("importance") or 0)))
+    items.sort(key=rank)
     return [to_place(i) for i in items]
+
+
+AREA_CLASSES = {"boundary", "place"}
+WATER_CLASSES = {"natural", "waterway", "water", "landuse"}
+
+
+def rank(item: dict[str, Any]) -> tuple:
+    """Places people analyse (admin areas, towns) first, then water bodies and land, then buildings, roads and
+    shops, which match names like "Vashi" but are useless as an area. Within a group, Nominatim's importance
+    (a 1 km² namesake village must not beat a well-known suburb); a real outline breaks ties."""
+    cat = item.get("category") or item.get("class")
+    group = 0 if cat in AREA_CLASSES else 1 if cat in WATER_CLASSES else 2
+    return (group, -round(float(item.get("importance") or 0), 2),
+            item.get("geojson", {}).get("type") not in ("Polygon", "MultiPolygon"))
 
 
 def reverse(lat: float, lon: float, lang: str = "en") -> dict[str, Any] | None:

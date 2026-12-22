@@ -15,7 +15,7 @@ from app import (
     runners,  # noqa: F401 — registers analysis runners
 )
 from app.db import get_db
-from app.errors import ApiError
+from app.errors import AnalysisError, ApiError
 from app.models import Analysis, AnalysisFile, User, utcnow
 from app.schemas import AnalysisIn, title_for
 from app.security import claim_quota, current_user, daily_limit, effective_plan, refund_quota
@@ -55,6 +55,12 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
     if req.kind == "forecast" and not predict.MODEL_PATH.exists():
         # Known before queuing: refuse without creating a doomed job or spending the user's quota.
         raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")
+    if req.kind == "detection":
+        from app.services.sar.run import precheck
+        try:
+            precheck(req.params.model_dump(mode="json"))
+        except AnalysisError as e:
+            raise ApiError(422, e.code, e.message) from e
     # ponytail: in-process lock (one API process per deployment); a row lock on the user if this ever scales out.
     with _create_lock:
         active = db.scalar(select(func.count()).select_from(Analysis).where(

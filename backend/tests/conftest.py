@@ -20,6 +20,14 @@ from app.security import account_limiter, ip_limiter, login_limiter  # noqa: E40
 
 
 @pytest.fixture(autouse=True)
+def _no_radar_precheck(request, monkeypatch):
+    """The detection pre-check searches Planetary Computer; offline tests skip it unless they test it."""
+    if not request.node.get_closest_marker("precheck"):
+        from app.services.sar import run
+        monkeypatch.setattr(run, "precheck", lambda params: None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_db():
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)

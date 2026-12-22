@@ -19,6 +19,7 @@ from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis
 from app.services import briefing, pc
+from app.services.http import UpstreamError
 from app.services.raster import Grid, inside_mask, make_grid, mosaic, place_geometry, read, slope_deg
 from app.services.sar import detect as d
 from app.services.sar import render
@@ -49,9 +50,10 @@ def pick_scenes(pre: list[dict], post: list[dict], bbox: list[float]) -> tuple[l
         if a and b and (best is None or min(len(a), len(b)) > min(len(best[0]), len(best[1]))):
             best = (a, b, orbit)
     if best is None:
-        which = "before" if not pre else "after" if not post else "both"
-        raise AnalysisError("no_scenes", f"No Sentinel-1 scenes with a common orbit cover this area in the {which} "
-                                         "window. Widen the date windows or move the area.")
+        which = ("reference period" if not pre else "period to check" if not post
+                 else "reference period and the period to check (no common orbit)")
+        raise AnalysisError("no_scenes", f"No Sentinel-1 radar passes cover this area in the {which}. "
+                                         "Lengthen the periods or choose a nearby place.")
     a, b, orbit = best
     return sorted(a, key=cover, reverse=True)[:MAX_SCENES], sorted(b, key=cover, reverse=True)[:MAX_SCENES], orbit
 
@@ -90,6 +92,18 @@ def previous_detection(user_id: str, analysis_id: str, bbox: list[float]) -> dic
             if aoi.intersection(other).area / aoi.union(other).area >= 0.6:
                 return {"previous_id": r.id, "previous_flood_km2": r.result["stats"]["flood_km2"]}
     return None
+
+
+def precheck(params: dict[str, Any]) -> None:
+    """Before queuing: radar scenes with a common orbit exist in both periods. Search is cheap; a doomed
+    multi-minute run that spends quota is not. A provider outage skips the check and the job reports it."""
+    bbox = params["place"]["bbox"]
+    try:
+        pre = pc.search("sentinel-1-rtc", bbox, params["pre"]["start"], params["pre"]["end"], limit=80)
+        post = pc.search("sentinel-1-rtc", bbox, params["post"]["start"], params["post"]["end"], limit=80)
+    except UpstreamError:
+        return
+    pick_scenes(pre, post, bbox)  # raises AnalysisError("no_scenes", ...)
 
 
 @jobs.register("detection")
