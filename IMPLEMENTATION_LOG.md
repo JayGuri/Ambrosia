@@ -61,6 +61,22 @@ All fixed with tests where the logic allowed.
 - **CI:** gained `npm audit`.
 - **Settings:** unused LLM settings removed.
 
+## 9. Review round 1 fixes — `4fee580` … `4156108`
+
+An independent reviewer walked the production build as a first-time user (`reviews/round-1.md`); `plans/2026-12-22-round-1.md` grouped the 35 findings into workstreams A–K.
+
+- **A. Jobs:** polling reconnects after a dropped connection; runs can be cancelled; elapsed time is shown; failures caused by an upstream outage refund the run (at most 5 a day per user); at most 3 queued or running jobs per user.
+- **B. Numbers:** the forecast is a "flood signal" out of 100, never a probability; risk splits into structural and rain points; a what-if lifeline circle is labelled "Scenario"; titles carry the place and date window; dates are en-GB throughout.
+- **C. Search and forms:** detection checks radar coverage before spending a run (422 `no_scenes`); places rank by type and importance; places under 1 km² are refused with a reason.
+- **D. Reports:** revocable share links (`/s/<token>`, no-index, tokens redacted from logs); GeoJSON and CSV downloads (CSV-injection safe); "How this was run" with data licences.
+- **E. Globe:** zoom and home controls; a legend per analysis; hover read-outs; pin the circle centre or route start on the globe.
+- **F. Accounts:** password change and email reset (SMTP optional); sign out everywhere (`token_version`); data export; account deletion; privacy and terms.
+- **G. Accessibility:** arrow-key tabs with tabpanels; focus moves to the result when a run finishes; faint text ≥ 4.5:1 on every surface; camera flights respect reduced motion.
+- **H. Mobile:** a header menu on phones; the workspace sheet has three heights (search only, about 42%, full).
+- **I. Serving:** gzip; immutable caching for hashed assets; real 404 status for unknown paths; robots and sitemap built from `FRONTEND_URL`; OG tags; API docs off in prod.
+- **J. Content:** the landing page shows a real Larkana 2022 detection panel and its figures; Methodology explains how to read each level.
+- **K. Deployment:** `render.yaml` (free web service + Neon Postgres, one job worker); `deploy/vm/compose.caddy.yml` for any VM with HTTPS; the image honours `PORT`; a "starting the server" notice on cold starts; Overpass retries patiently across mirrors within its time budget.
+
 ## Deviations from the plan
 
 | Plan | Built | Why |

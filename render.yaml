@@ -22,9 +22,12 @@ services:
       # 512 MB holds one detection at a time; further jobs wait in the queue.
       - key: JOB_WORKERS
         value: "1"
-      # Every request reaches the container through Render's proxy, so trust its X-Forwarded-For for per-IP limits.
+      # Trust only Render's private-network proxy hops. Uvicorn then reads X-Forwarded-For from the right and takes the
+      # first public address, the one Render's edge saw; a client-supplied left-hand entry is ignored. Never use "*":
+      # it makes uvicorn take the leftmost entry, which the client controls. Check after deploying: send
+      # "X-Forwarded-For: 1.2.3.4" to a failing login a few times and confirm the lockout follows your real address.
       - key: FORWARDED_ALLOW_IPS
-        value: "*"
+        value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       # Optional. Render passes environment variables to the Docker build as build args.
       - key: VITE_CESIUM_TOKEN
         sync: false

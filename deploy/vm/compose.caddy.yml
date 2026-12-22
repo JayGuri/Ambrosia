@@ -7,7 +7,8 @@ services:
     ports: !reset []   # only Caddy is reachable from outside
     environment:
       FRONTEND_URL: https://${DOMAIN:?set DOMAIN to the public hostname}
-      FORWARDED_ALLOW_IPS: "*"   # the app port is private to this network, so every request comes through Caddy
+      # Caddy's address on this Docker network; uvicorn takes the first address right of it in X-Forwarded-For.
+      FORWARDED_ALLOW_IPS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
   caddy:
     image: caddy:2-alpine
     command: caddy reverse-proxy --from ${DOMAIN} --to app:8000
