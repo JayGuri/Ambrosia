@@ -60,4 +60,4 @@ frontend/playwright-report/
 
 .claude/
 backend/ml/data/*.log
-backend/ml/data/
+backend/ml/data/*.log
