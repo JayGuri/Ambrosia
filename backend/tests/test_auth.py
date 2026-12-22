@@ -103,6 +103,8 @@ def test_google_does_not_link_onto_password_account(client, monkeypatch):
     def fake_request_json(method, url, **kw):
         if "token" in url:
             return {"access_token": "t"}
+        # The access token travels in a header: URLs end up in logs.
+        assert kw.get("headers") == {"Authorization": "Bearer t"} and "t" not in (kw.get("params") or {}).values()
         return {"sub": "g-123", "email": "victim@example.org", "email_verified": True, "name": "V"}
 
     monkeypatch.setattr(auth_router, "request_json", fake_request_json)
