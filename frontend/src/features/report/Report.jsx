@@ -69,7 +69,9 @@ function Risk({ a }) {
         <BarChart data={r.districts.slice(0, 20)} layout="vertical" margin={{ left: 20 }}><CartesianGrid stroke="#ffffff10" horizontal={false} /><XAxis type="number" domain={[0, 100]} {...AX} /><YAxis type="category" dataKey="name" width={110} {...AX} /><Tooltip {...TT} />
           <Bar dataKey="score" name="Score">{r.districts.slice(0, 20).map((d) => <Cell key={d.id} fill={LEVEL_HEX[d.level]} />)}</Bar></BarChart>
       </Chart>
-      <Table caption="District risk" head={['District', 'Score', 'Level', 'Population', 'Low-lying', 'Built-up', 'Drivers']} rows={r.districts.map((d) => [d.name, fmt(d.score, 0), <LevelBadge key={d.id} level={d.level} />, fmt(d.population, 0), `${fmt(d.low_lying_pct, 0)}%`, `${fmt(d.built_pct, 0)}%`, d.drivers.join('; ')])} />
+      <Table caption="District risk"
+        head={[cap(r.unit_label || 'district'), 'Score', 'Level', 'Population', 'Low-lying', 'Built-up', ...(r.flood_source ? ['Flooded now'] : []), 'Drivers']}
+        rows={r.districts.map((d) => [d.name, fmt(d.score, 0), <LevelBadge key={d.id} level={d.level} />, fmt(d.population, 0), `${fmt(d.low_lying_pct, 0)}%`, `${fmt(d.built_pct, 0)}%`, ...(r.flood_source ? [`${fmt(d.flooded_pct, 0)}%`] : []), d.drivers.join('; ')])} />
     </>
   )
 }
@@ -85,6 +87,8 @@ function Lifeline({ a }) {
   )
 }
 const BODY = { detection: Detection, forecast: Forecast, risk: Risk, lifeline: Lifeline }
+
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1)
 
 export default function Report() {
   const { id } = useParams()

@@ -91,3 +91,21 @@ def test_risk_end_to_end(authed, sources):
     props = {f["properties"]["id"]: f["properties"] for f in gj["features"]}
     assert set(props) == {"w", "e"} and props["e"]["level"] == east["level"]
     assert res["briefing"]["headline"].startswith("Eastford is the highest-risk sub-district")
+    assert east["flooded_pct"] is None and "flood_source" not in res  # no detection of mine overlaps
+
+
+def test_risk_reports_observed_flooding_from_my_detection(authed, sources, monkeypatch):
+    from app import jobs
+    from tests.test_analyses_api import detection_payload
+    flood = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "geometry": json.loads(json.dumps(box(73.7, 16.2, 73.75, 16.4).__geo_interface__)),
+         "properties": {}}]}
+    monkeypatch.setitem(jobs.RUNNERS, "detection", lambda ctx, p: jobs.JobOutput(
+        result={}, headline="x", level="high", files={"flood.geojson": (json.dumps(flood).encode(), "application/geo+json")}))
+    det = authed.post("/api/analyses", json=detection_payload(place={"name": "Test, India", "bbox": BBOX})).json()["analysis"]
+    a = authed.post("/api/analyses", json={"kind": "risk", "params": {"place": {"name": "Test, India", "bbox": BBOX}}}).json()["analysis"]
+    res = a["result"]
+    by = {d["name"]: d for d in res["districts"]}
+    assert abs(by["Eastford"]["flooded_pct"] - 50) < 0.5 and by["Westvale"]["flooded_pct"] == 0
+    assert any("flooded now" in d for d in by["Eastford"]["drivers"])
+    assert res["flood_source"]["analysis_id"] == det["id"]

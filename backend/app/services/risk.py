@@ -21,10 +21,13 @@ import numpy as np
 from rasterio import features
 from rasterio.enums import Resampling
 from scipy import ndimage
-from shapely.geometry import Point, mapping
+from shapely.geometry import Point, box, mapping
+from sqlalchemy import select
 
 from app import jobs
+from app.db import session_scope
 from app.errors import AnalysisError
+from app.models import Analysis
 from app.services import briefing, osm, pc, places
 from app.services.http import UpstreamError, get_json
 from app.services.raster import Grid, make_grid, mosaic, place_geometry, read, slope_deg
@@ -134,6 +137,26 @@ def rain_72h(points: list[tuple[float, float]]) -> list[float | None]:
     return [round(float(np.nansum(np.array(r["daily"]["precipitation_sum"], dtype=float))), 1) for r in rows]
 
 
+def observed_flood(user_id: str, bbox: list[float]) -> tuple[Any, dict[str, Any]] | None:
+    """The user's newest succeeded flood detection overlapping bbox, as (flood geometry, source info)."""
+    from app.services.lifeline import flood_from_detection  # shared loader; validates owner and status
+
+    with session_scope() as db:
+        rows = db.execute(select(Analysis.id, Analysis.bbox, Analysis.params).where(
+            Analysis.user_id == user_id, Analysis.kind == "detection", Analysis.status == "succeeded")
+            .order_by(Analysis.created_at.desc()).limit(20)).all()
+    place = box(*bbox)
+    for aid, b, params in rows:
+        if not (b and box(*b).intersects(place)):
+            continue
+        try:
+            geom = flood_from_detection(user_id, aid)
+        except AnalysisError:  # no flood map or no flooding: nothing observed to report from this one
+            continue
+        return geom, {"analysis_id": aid, "post_end": params.get("post", {}).get("end")}
+    return None
+
+
 def _ancillary(collection: str, asset: str, grid: Grid, resampling: Resampling, nodata: float | None = None):
     items = pc.search(collection, list(grid.bbox), limit=60)
     if not items:
@@ -215,6 +238,12 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         hospitals_pts = None
         caveats.append("Hospital locations could not be fetched; vulnerability uses population on low-lying land only.")
 
+    # Observed flooding is reported per unit and as a driver, but left out of the score so the validated weights hold.
+    observed = observed_flood(ctx.user_id, bbox)
+    if observed:
+        caveats.append(f"'Flooded now' comes from your flood detection ending {observed[1]['post_end']}; "
+                       "it is shown alongside the score, not included in it.")
+
     districts, feats = [], []
     for i, (u, m) in enumerate(zip(units, metrics, strict=True)):
         if m["area_km2"] <= 0:
@@ -223,10 +252,15 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         if hospitals_pts is not None:
             n_hosp = len({p["osm_id"] for p in hospitals_pts if u["geometry"].contains(Point(p["lon"], p["lat"]))})
         sc = score(m, rains[i], n_hosp)
+        flooded = None
+        if observed:
+            flooded = round(100 * u["geometry"].intersection(observed[0]).area / u["geometry"].area, 1)
+            if flooded >= 1:
+                sc["drivers"].insert(0, f"{flooded:.0f}% is flooded now")
         d = {"id": u["id"], "name": u["name"], **sc, "population": m["population"], "area_km2": round(m["area_km2"], 1),
              "low_lying_pct": round(m["low_lying_pct"], 1), "steep_pct": round(m["steep_pct"], 1),
              "built_pct": round(m["built_pct"], 1), "water_recurrence_pct": round(m["water_recurrence_pct"], 1),
-             "rain_72h_mm": rains[i], "hospitals": n_hosp, "flooded_pct": None}
+             "rain_72h_mm": rains[i], "hospitals": n_hosp, "flooded_pct": flooded}
         districts.append(d)
         feats.append({"type": "Feature", "geometry": mapping(u["geometry"].simplify(grid.resolution_m / 111_320 / 2)),
                       "properties": {"id": d["id"], "name": d["name"], "score": d["score"], "level": d["level"]}})
@@ -235,7 +269,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     ctx.report("Writing results", 0.95)
     result = {"admin_level": admin_level, "unit_label": unit_label, "boundary_source": source,
               "districts_file": "districts.geojson",
-              "districts": districts, "weights": WEIGHTS,
+              "districts": districts, "weights": WEIGHTS, **({"flood_source": observed[1]} if observed else {}),
               "briefing": briefing.risk(briefing.where(params["place"]), unit_label, districts, caveats)}
     files = {"districts.geojson": (json.dumps({"type": "FeatureCollection", "features": feats},
                                               separators=(",", ":")).encode(), "application/geo+json")}
