@@ -22,7 +22,7 @@ from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis, AnalysisFile, User, utcnow
-from app.security import effective_plan
+from app.security import effective_plan, refund_quota
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +51,19 @@ class JobContext:
             raise AnalysisError("timeout", "This analysis took too long, usually because a data provider is slow. "
                                            "Please try again later.")
         with session_scope() as db:
-            db.execute(update(Analysis).where(Analysis.id == self.analysis_id)
-                       .values(stage=stage[:120], progress=max(0.0, min(1.0, progress))))
+            moved = db.execute(update(Analysis).where(Analysis.id == self.analysis_id, Analysis.status == "running")
+                               .values(stage=stage[:120], progress=max(0.0, min(1.0, progress)))).rowcount
+        if not moved:  # cancelled (or deleted) by its owner: stop at this stage boundary
+            raise Cancelled()
+
+
+# Failures the user did not cause give back their quota slot; bad inputs (no scenes, no roads, hub in the water) do not.
+REFUNDED = {"upstream_unavailable", "timeout", "interrupted", "internal", "unsupported"}
+
+
+class Cancelled(AnalysisError):
+    def __init__(self) -> None:
+        super().__init__("cancelled", "Cancelled.")
 
 
 Runner = Callable[[JobContext, dict[str, Any]], JobOutput]
@@ -101,16 +112,19 @@ def _run_next() -> None:
 
 def _fail(analysis_id: str, code: str, message: str) -> None:
     with session_scope() as db:
-        db.execute(update(Analysis).where(Analysis.id == analysis_id).values(
-            status="failed", error_code=code, error_message=message, finished_at=utcnow(), stage=None))
+        failed = db.execute(update(Analysis).where(Analysis.id == analysis_id, Analysis.status == "running").values(
+            status="failed", error_code=code, error_message=message, finished_at=utcnow(), stage=None)).rowcount
+        if failed and code in REFUNDED:
+            a = db.get(Analysis, analysis_id)
+            refund_quota(db, a.user_id, a.created_at.date())
 
 
 def execute(analysis_id: str) -> None:
-    with session_scope() as db:
-        a = db.get(Analysis, analysis_id)
-        if a is None or a.status != "queued":
+    with session_scope() as db:  # claim it atomically: a cancel may land between the read and the write
+        if not db.execute(update(Analysis).where(Analysis.id == analysis_id, Analysis.status == "queued").values(
+                status="running", started_at=utcnow(), stage="Starting", progress=0.02)).rowcount:
             return
-        a.status, a.started_at, a.stage, a.progress = "running", utcnow(), "Starting", 0.02
+        a = db.get(Analysis, analysis_id)
         kind, params, ctx = a.kind, dict(a.params), JobContext(a.id, a.user_id)
 
     runner = RUNNERS.get(kind)
@@ -118,6 +132,8 @@ def execute(analysis_id: str) -> None:
         if runner is None:
             raise AnalysisError("unsupported", f"No runner for analysis kind '{kind}'.")
         out = runner(ctx, params)
+    except Cancelled:
+        return
     except AnalysisError as exc:
         log.info("analysis %s failed: %s %s", analysis_id, exc.code, exc.message)
         _fail(analysis_id, exc.code, exc.message)
@@ -129,7 +145,7 @@ def execute(analysis_id: str) -> None:
 
     with session_scope() as db:
         a = db.get(Analysis, analysis_id)
-        if a is None:  # deleted while running
+        if a is None or a.status != "running":  # deleted or cancelled while running
             return
         # Replace, not append: a re-run analysis (resumed after a restart) must not collide with earlier files.
         db.execute(delete(AnalysisFile).where(AnalysisFile.analysis_id == analysis_id))
@@ -142,9 +158,10 @@ def execute(analysis_id: str) -> None:
 def recover_interrupted() -> None:
     """On startup: jobs that were mid-flight died with the old process."""
     with session_scope() as db:
-        db.execute(update(Analysis).where(Analysis.status == "running").values(
-            status="failed", error_code="interrupted", finished_at=utcnow(),
-            error_message="The server restarted while this analysis was running. Please run it again."))
+        for a in db.scalars(select(Analysis).where(Analysis.status == "running")):
+            a.status, a.error_code, a.finished_at, a.stage = "failed", "interrupted", utcnow(), None
+            a.error_message = "The server restarted while this analysis was running. Please run it again."
+            refund_quota(db, a.user_id, a.created_at.date())
         queued = [(aid, effective_plan(u)) for aid, u in db.execute(
             select(Analysis.id, User).join(User, User.id == Analysis.user_id).where(Analysis.status == "queued")
             .order_by(Analysis.created_at))]

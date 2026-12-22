@@ -194,7 +194,7 @@ def find_units(bbox: list[float], caveats: list[str]) -> tuple[Any, list[dict], 
 def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     bbox = params["place"]["bbox"]
     caveats: list[str] = []
-    ctx.report("Finding administrative boundaries", 0.04)
+    ctx.report("Finding district boundaries", 0.04)
     admin_level, units, unit_label, source = find_units(bbox, caveats)
     area_geom = place_geometry(params["place"])
     units = [{**u, "geometry": g} for u in units if not (g := u["geometry"].intersection(area_geom)).is_empty
@@ -205,7 +205,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     grid = make_grid(bbox, 100.0, max_px=1500)
     ctx.report("Reading terrain", 0.15)
     dem = _ancillary("cop-dem-glo-90", "data", grid, Resampling.bilinear)
-    ctx.report("Reading water history", 0.3)
+    ctx.report("Reading flood history since 1984", 0.3)
     occ = _ancillary("jrc-gsw", "occurrence", grid, Resampling.average, nodata=255)
     ctx.report("Reading land cover", 0.42)
     landcover = _ancillary("esa-worldcover", "map", grid, Resampling.mode, nodata=0)
@@ -220,13 +220,13 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     if pop is None:
         caveats.append("High-resolution population data does not cover this area; exposure uses built-up land only.")
 
-    ctx.report("Scoring units", 0.7)
+    ctx.report("Scoring each area", 0.7)
     labels = features.rasterize(((u["geometry"], i + 1) for i, u in enumerate(units)), out_shape=(grid.height, grid.width),
                                 transform=grid.transform, fill=0, dtype="int32", all_touched=False)
     area = np.broadcast_to(grid.pixel_area_km2(), labels.shape)
     metrics = unit_metrics(labels, len(units), area, low_lying(dem, grid), slope_deg(dem, grid), occ, landcover, pop)
 
-    ctx.report("Fetching 72 h rain forecast", 0.8)
+    ctx.report("Getting the 3-day rain forecast", 0.8)
     centers = [(u["geometry"].representative_point().y, u["geometry"].representative_point().x) for u in units]
     rains = rain_72h(centers)
     if all(r is None for r in rains):

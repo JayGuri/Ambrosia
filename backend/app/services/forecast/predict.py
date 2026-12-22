@@ -104,9 +104,9 @@ def drivers(b: dict[str, Any], row: pd.DataFrame, top: int = 4) -> list[dict[str
 def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     b = bundle()
     lat, lon = params["place"]["lat"], params["place"]["lon"]
-    ctx.report("Fetching ECMWF forecast and river discharge", 0.1)
+    ctx.report("Getting the weather and river forecast", 0.1)
     frame, elevation = fetch_inputs(lat, lon)
-    ctx.report("Computing conditions", 0.5)
+    ctx.report("Working out rain, soil and river conditions", 0.5)
     feats = compute_features(frame, elevation, lat)
     today = pd.Timestamp(datetime.now(UTC).date())
     feats = feats[feats.index >= today].iloc[:DAYS]

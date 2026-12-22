@@ -9,7 +9,7 @@ import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import bcrypt
 import jwt
@@ -212,6 +212,12 @@ def claim_quota(db: Session, user: User) -> bool:
     db.commit()
     db.refresh(user)
     return claimed
+
+
+def refund_quota(db: Session, user_id: str, day: date) -> None:
+    """Give back one unit of `day`'s quota (no-op once the day has rolled over). The caller commits."""
+    db.execute(update(User).where(User.id == user_id, User.usage_day == day, User.usage_count > 0)
+               .values(usage_count=User.usage_count - 1))
 
 
 def effective_plan(user: User) -> str:

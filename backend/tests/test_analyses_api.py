@@ -165,3 +165,69 @@ def test_paid_plans_jump_the_queue(monkeypatch):
     for fn, a in tasks:
         fn(*a)
     assert ran == ["ent-1", "pro-1", "free-1", "free-2"]
+
+
+def _usage(client) -> int:
+    return client.get("/api/auth/me").json()["user"]["usage"]["analyses_today"]
+
+
+def test_upstream_failures_refund_quota_but_bad_inputs_do_not(authed, monkeypatch):
+    errors = iter([AnalysisError("upstream_unavailable", "Planetary Computer is down."),
+                   AnalysisError("no_scenes", "No scenes cover this area.")])
+
+    def boom(ctx, params):
+        raise next(errors)
+
+    monkeypatch.setitem(jobs.RUNNERS, "detection", boom)
+    assert authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["status"] == "failed"
+    assert _usage(authed) == 0  # the provider failed, not the user
+    authed.post("/api/analyses", json=detection_payload())
+    assert _usage(authed) == 1
+
+
+def test_restart_refunds_interrupted_jobs(authed, fake_runner):
+    from app.db import session_scope
+    from app.models import Analysis
+    aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+    with session_scope() as db:
+        db.get(Analysis, aid).status = "running"
+    jobs.recover_interrupted()
+    assert _usage(authed) == 0
+
+
+def test_cancel_queued_refunds_and_never_runs(authed, fake_runner):
+    from app.db import session_scope
+    from app.models import Analysis
+    aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+    with session_scope() as db:  # as if it were still waiting for a worker
+        db.get(Analysis, aid).status = "queued"
+    fake_runner.clear()
+    r = authed.post(f"/api/analyses/{aid}/cancel")
+    assert r.status_code == 200 and r.json()["analysis"]["status"] == "cancelled"
+    jobs.execute(aid)  # a worker picking it up later must skip it
+    assert not fake_runner and _usage(authed) == 0
+    assert authed.post(f"/api/analyses/{aid}/cancel").status_code == 409
+
+
+def test_cancel_running_stops_at_next_stage(authed, monkeypatch):
+    stages = []
+
+    def run(ctx, params):
+        ctx.report("Searching", 0.1)
+        authed.post(f"/api/analyses/{ctx.analysis_id}/cancel")  # the owner presses Cancel mid-run
+        stages.append("after cancel")
+        ctx.report("Compositing", 0.5)
+        stages.append("never reached")
+        return jobs.JobOutput(result={}, headline="x", level="none")
+
+    monkeypatch.setitem(jobs.RUNNERS, "detection", run)
+    a = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]
+    assert a["status"] == "cancelled" and stages == ["after cancel"]
+    assert _usage(authed) == 1  # it ran; cancelling mid-run does not refund
+
+
+def test_cancel_is_owner_only(client, authed, fake_runner):
+    aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+    client.cookies.clear()
+    signup(client, "other@example.org")
+    assert client.post(f"/api/analyses/{aid}/cancel").status_code == 404

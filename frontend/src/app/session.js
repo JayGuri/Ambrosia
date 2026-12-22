@@ -24,6 +24,11 @@ export const useSession = create((set, get) => ({
       if (e?.status === 401) { hint(false); set({ user: null, status: 'anon' }) } else set({ user: null, status: 'offline' })
     }
   },
+  /** Re-read the user (e.g. today's usage) without the loading state that would flash the route guard. */
+  async refresh() {
+    if (get().status !== 'authed') return
+    try { const { user } = await auth.me(); set({ user }) } catch { /* keep what we have; a 401 is handled globally */ }
+  },
   setUser: (user) => { hint(true); set({ user, status: 'authed' }) },
   clear: () => { hint(false); set({ user: null, status: 'anon' }) },
   /** Resolves true when signed out. Only 401 counts as already signed out; any other failure keeps the session. */

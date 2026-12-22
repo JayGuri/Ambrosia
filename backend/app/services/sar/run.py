@@ -95,7 +95,7 @@ def previous_detection(user_id: str, analysis_id: str, bbox: list[float]) -> dic
 @jobs.register("detection")
 def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     bbox = params["place"]["bbox"]
-    ctx.report("Searching Sentinel-1 archive", 0.03)
+    ctx.report("Finding radar passes over this area", 0.03)
     pre_all = pc.search("sentinel-1-rtc", bbox, params["pre"]["start"], params["pre"]["end"], limit=80)
     post_all = pc.search("sentinel-1-rtc", bbox, params["post"]["start"], params["post"]["end"], limit=80)
     pre_items, post_items, orbit = pick_scenes(pre_all, post_all, bbox)
@@ -110,17 +110,17 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
             ctx.report(stage, 0.08 + 0.62 * done[0] / total)
         return f
 
-    ctx.report(f"Compositing {len(pre_items)} before scenes ({orbit})", 0.08)
-    pre_db = composite(pre_items, grid, tick("Compositing before scenes"), workers)
-    ctx.report(f"Compositing {len(post_items)} after scenes", 0.08 + 0.62 * done[0] / total)
-    post_db = composite(post_items, grid, tick("Compositing after scenes"), workers)
+    ctx.report(f"Combining {len(pre_items)} radar passes from the reference period", 0.08)
+    pre_db = composite(pre_items, grid, tick("Combining radar passes from the reference period"), workers)
+    ctx.report(f"Combining {len(post_items)} radar passes from the period to check", 0.08 + 0.62 * done[0] / total)
+    post_db = composite(post_items, grid, tick("Combining radar passes from the period to check"), workers)
 
-    ctx.report("Loading permanent water and terrain", 0.72)
+    ctx.report("Loading rivers, lakes and terrain", 0.72)
     occ = ancillary("jrc-gsw", "occurrence", grid, Resampling.average, nodata=255)
     dem = ancillary("cop-dem-glo-30", "data", grid, Resampling.bilinear)
     slope = slope_deg(dem, grid)
 
-    ctx.report("Detecting flooded pixels", 0.82)
+    ctx.report("Comparing the two periods", 0.82)
     px_km2 = grid.pixel_area_km2()
     det = d.detect(pre_db, post_db, occ, slope, min_pixels=max(4, math.ceil(MIN_PATCH_KM2 / float(px_km2.mean()))))
     # Count only inside the chosen place (its boundary when it has one); the threshold used the whole bbox.
@@ -151,7 +151,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         prev = comparison["previous_flood_km2"]
         comparison["change_pct"] = round(100 * (flood_km2 - prev) / prev, 1) if prev > 0 else 0.0
 
-    ctx.report("Rendering maps", 0.9)
+    ctx.report("Drawing the maps", 0.9)
     geojson = render.flood_geojson(det, grid)
     files = {"flood.geojson": (json.dumps(geojson, separators=(",", ":")).encode(), "application/geo+json"),
              "overlay.png": (render.overlay_png(det), "image/png"),

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { analyses } from '../../api/endpoints'
 import { ApiError } from '../../api/client'
 import { Button, Field, Select } from '../../components/ui'
+import { useSession } from '../../app/session'
 import { DATE_PRESETS, presetWindows, validateWindows } from '../../lib/dates'
 import { KIND_LABEL, ymd, when } from '../../lib/format'
 import { useQuery } from '../../lib/useQuery'
@@ -57,6 +58,13 @@ export function validate(kind, place, f) {
   return e
 }
 
+function Usage() {
+  const u = useSession((s) => s.user?.usage)
+  if (!u) return null
+  const left = Math.max(0, u.daily_limit - u.analyses_today)
+  return <p className="text-center text-xs text-mute">{u.analyses_today} of {u.daily_limit} analyses used today{left === 0 ? ' · the limit resets at midnight UTC' : ''}. Failed runs caused by a data provider do not count.</p>
+}
+
 export default function ToolForm({ place, onSubmitted, initial }) {
   const [kind, setKind] = useState(initial?.kind || 'detection')
   const p30 = useMemo(() => presetWindows(30), [])
@@ -78,6 +86,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
     try {
       const { analysis } = await analyses.create(kind, buildParams(kind, place, f))
       onSubmitted(analysis)
+      useSession.getState().refresh()
     } catch (err) {
       if (err instanceof ApiError && err.fields) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.split('.').pop(), v])))
       toast(err.message, 'error')
@@ -150,6 +159,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
         </fieldset>
       )}
       <Button type="submit" loading={busy} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
+      <Usage />
     </form>
   )
 }

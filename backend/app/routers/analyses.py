@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Response
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app import (
@@ -15,9 +15,9 @@ from app import (
 )
 from app.db import get_db
 from app.errors import ApiError
-from app.models import Analysis, AnalysisFile, User
+from app.models import Analysis, AnalysisFile, User, utcnow
 from app.schemas import KIND_TITLES, AnalysisIn
-from app.security import claim_quota, current_user, daily_limit, effective_plan
+from app.security import claim_quota, current_user, daily_limit, effective_plan, refund_quota
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -34,6 +34,7 @@ def summary(a: Analysis) -> dict:
 
 def detail(a: Analysis) -> dict:
     return {**summary(a), "params": a.params, "stage": a.stage, "progress": a.progress, "result": a.result,
+            "started_at": _iso(a.started_at),
             "error": {"code": a.error_code, "message": a.error_message} if a.status == "failed" else None}
 
 
@@ -73,7 +74,7 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
 @router.get("")
 def list_analyses(
     kind: Literal["detection", "forecast", "risk", "lifeline"] | None = None,
-    status: Literal["queued", "running", "succeeded", "failed"] | None = None,
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"] | None = None,
     limit: int = Query(20, ge=1, le=50),
     before: datetime | None = None,
     user: User = Depends(current_user),
@@ -97,6 +98,24 @@ def list_analyses(
 @router.get("/{analysis_id}")
 def get_one(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
     return {"analysis": detail(owned(db, user, analysis_id))}
+
+
+@router.post("/{analysis_id}/cancel")
+def cancel(analysis_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    """Stop an analysis. A queued one never ran, so its quota slot comes back; a running one stops at its next stage."""
+    a = owned(db, user, analysis_id)
+
+    def to_cancelled(status: str) -> bool:
+        return db.execute(update(Analysis).where(Analysis.id == a.id, Analysis.status == status).values(
+            status="cancelled", finished_at=utcnow(), stage=None)).rowcount == 1
+
+    if to_cancelled("queued"):
+        refund_quota(db, user.id, a.created_at.date())
+    elif not to_cancelled("running"):
+        raise ApiError(409, "conflict", "This analysis has already finished.")
+    db.commit()
+    db.refresh(a)
+    return {"analysis": detail(a)}
 
 
 @router.delete("/{analysis_id}", status_code=204)

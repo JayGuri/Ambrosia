@@ -27,6 +27,7 @@ export const analyses = {
   create: (kind, params) => api('/analyses', { method: 'POST', body: { kind, params } }),
   list: (q = {}) => api('/analyses', { query: q }),
   get: (id, signal) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { signal })),
+  cancel: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}/cancel`, { method: 'POST' })),
   remove: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { method: 'DELETE' })),
   fileUrl: (id, name) => `/api/analyses/${seg(id)}/files/${fileSeg(name)}`,
   json: async (id, name) => (await api(`/analyses/${seg(id)}/files/${fileSeg(name)}`, { raw: true })).json(),

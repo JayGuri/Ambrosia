@@ -183,9 +183,9 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     if flood.is_empty:
         raise AnalysisError("bad_flood_source", "The flood area does not overlap the selected place.")
 
-    ctx.report("Downloading road network", 0.08)
+    ctx.report("Downloading the road network", 0.08)
     G = load_network(bbox)
-    ctx.report("Finding facilities", 0.35)
+    ctx.report("Finding hospitals and schools", 0.35)
     caveats: list[str] = []
     facilities = facilities_for(bbox, params["facility_types"], caveats)
     if not facilities:
@@ -221,12 +221,12 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
                                       data.get("name"), str) else None}})
         seen_pairs.add((u, v))
 
-    ctx.report("Routing from hub (normal roads)", 0.55)
+    ctx.report("Finding routes on normal roads", 0.55)
     base_len, base_path = nx.single_source_dijkstra(G, hub, weight="length")
-    ctx.report("Routing from hub (flooded roads closed)", 0.7)
+    ctx.report("Finding routes with flooded roads closed", 0.7)
     cris_len, cris_path = nx.single_source_dijkstra(crisis, hub, weight="length")
 
-    ctx.report("Assessing facilities", 0.85)
+    ctx.report("Checking each facility", 0.85)
     hub_xy = (hub_pt.x, hub_pt.y)
     facilities.sort(key=lambda f: (f["lon"] - hub_xy[0]) ** 2 + (f["lat"] - hub_xy[1]) ** 2)
     facilities = facilities[:MAX_FACILITIES]

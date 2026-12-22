@@ -9,6 +9,7 @@ import ToolForm from './ToolForms'
 import ResultPanel from './ResultPanel'
 import { useJob } from './useJob'
 import { toast } from '../../app/toast'
+import { useSession } from '../../app/session'
 import Boundary from '../../components/Boundary'
 
 const GlobeStage = lazy(() => import('./GlobeStage'))
@@ -31,7 +32,7 @@ function Recent({ onOpen, version }) {
       {q.data.items.map((x) => (
         <li key={x.id}>
           <button onClick={() => onOpen(x.id)} className="flex min-h-[52px] w-full items-center justify-between gap-3 border border-hair px-3 py-2 text-left hover:bg-white/5">
-            <span className="min-w-0"><span className="block truncate text-sm">{x.title}</span><span className="label">{KIND_LABEL[x.kind]} · {x.status === 'succeeded' ? when(x.created_at) : x.status}</span></span>
+            <span className="min-w-0"><span className="block truncate text-sm">{x.title}</span><span className="label">{KIND_LABEL[x.kind]} · {x.status === 'succeeded' ? when(x.created_at) : x.status === 'cancelled' ? 'cancelled' : x.status}</span></span>
             {x.level && <LevelBadge level={x.level} />}
           </button>
         </li>
@@ -66,7 +67,8 @@ export default function Workspace() {
     return () => { dead = true }
   }, [a?.id, a?.status]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setVis({}) }, [a?.id])
-  useEffect(() => { if (a && (a.status === 'succeeded' || a.status === 'failed')) setRecentVersion((v) => v + 1) }, [a?.status, a?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const done = a && ['succeeded', 'failed', 'cancelled'].includes(a.status)
+  useEffect(() => { if (done) { setRecentVersion((v) => v + 1); useSession.getState().refresh() } }, [done, a?.id])
   useEffect(() => { if (a?.status === 'failed') toast(a.error?.message || 'Analysis failed', 'error'); if (a?.status === 'succeeded') toast('Analysis complete', 'success') }, [a?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = useCallback((x) => { setSp({ a: x }); setSheet(true) }, [setSp])

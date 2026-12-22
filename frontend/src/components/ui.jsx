@@ -59,14 +59,23 @@ export function Select({ label, children, className, ...p }) {
 
 export const Skeleton = ({ className }) => <div aria-hidden className={cx('skeleton', className)} />
 
-export function ErrorState({ error, onRetry, title = 'Could not load this' }) {
+export function ErrorState({ error, onRetry, title = 'Could not load this', action }) {
   return (
     <div role="alert" className="rounded-sm border border-sev-severe/30 bg-sev-severe/5 p-5">
       <p className="font-medium text-ivory">{title}</p>
       <p className="mt-1 text-sm text-mute">{error?.message || 'Something went wrong.'}</p>
       {onRetry && <Button variant="ghost" className="mt-4" onClick={onRetry}>Try again</Button>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   )
+}
+/** An analysis that does not exist (or is someone else's) will not appear on retry: say so and point to the archive. */
+export function AnalysisError({ error, onRetry, title }) {
+  if (error?.status === 404 || error?.status === 403) return (
+    <ErrorState title="Analysis not found" error={{ message: 'This analysis does not exist, or it belongs to another account.' }}
+      action={<LinkButton variant="ghost" to="/app/archive">Open your archive</LinkButton>} />
+  )
+  return <ErrorState error={error} onRetry={onRetry} title={title} />
 }
 export function EmptyState({ title, children, action }) {
   return (

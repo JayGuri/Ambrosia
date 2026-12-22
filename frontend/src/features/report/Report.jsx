@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { analyses } from '../../api/endpoints'
 import { useQuery } from '../../lib/useQuery'
-import { Button, ErrorState, LevelBadge, Skeleton, Stat } from '../../components/ui'
+import { AnalysisError, Button, LevelBadge, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
 import { KIND_LABEL, day, fmt, pct, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
@@ -117,7 +117,7 @@ export default function Report() {
       <article className="mx-auto max-w-4xl space-y-8 px-5 py-10">
         <Link to="/app/archive" className="text-sm text-mute hover:text-ivory">← Archive</Link>
         {q.loading && !a && <div className="space-y-4"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-40" /><Skeleton className="h-64" /></div>}
-        {q.error && <ErrorState error={q.error} onRetry={q.reload} title={q.error.status === 404 ? 'Analysis not found' : 'Could not load this report'} />}
+        {q.error && <AnalysisError error={q.error} onRetry={q.reload} title="Could not load this report" />}
         {a && (
           <>
             <header className="flex flex-wrap items-start justify-between gap-4">

@@ -1,4 +1,5 @@
-import { Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../../components/ui'
+import { useEffect, useState } from 'react'
+import { AnalysisError, Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
 import { KIND_LABEL, fmt, pct, day } from '../../lib/format'
@@ -11,18 +12,43 @@ export const LAYERS = {
   forecast: [['marker', 'Forecast marker']],
 }
 
-export function JobProgress({ a, onRetry }) {
+// Measured on real runs; detection depends on how many radar passes it combines and how fast the provider is.
+const TYPICAL = { detection: 'usually 2 to 6 minutes', risk: 'usually under a minute', lifeline: 'usually under a minute', forecast: 'usually about 10 seconds' }
+export const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+function useNow(on) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { if (!on) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [on])
+  return now
+}
+
+export function JobProgress({ a, onRetry, onCancel, reconnecting, lastOk }) {
+  const running = a.status === 'queued' || a.status === 'running'
+  const now = useNow(running)
+  const [cancelling, setCancelling] = useState(false)
   const p = Math.round((a.progress || 0) * 100)
   if (a.status === 'failed') return <ErrorState title={`${KIND_LABEL[a.kind]} failed`} error={{ message: a.error?.message || 'The analysis failed.' }} onRetry={onRetry} />
+  if (a.status === 'cancelled') return (
+    <div className="space-y-3 border border-hair p-4"><p className="label">Cancelled</p><p className="text-sm text-mute">This analysis was stopped before it finished.</p><Button variant="ghost" onClick={onRetry}>Start a new analysis</Button></div>
+  )
+  const since = Date.parse(a.started_at || a.created_at)
+  const elapsed = Number.isFinite(since) ? Math.max(0, (now - since) / 1000) : null
   return (
-    <div className="space-y-3" role="status" aria-live="polite">
-      <p className="label">{a.status === 'queued' ? 'Queued' : 'Running'}</p>
-      <p className="display text-2xl">{a.title}</p>
-      <p className="text-sm text-mute">{a.stage || 'Waiting for a worker'}</p>
-      <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p} aria-label="Analysis progress" className="h-1.5 w-full bg-white/10">
-        <div className="h-full bg-gold transition-[width] duration-500" style={{ width: `${Math.max(4, p)}%` }} />
+    <div className="space-y-3">
+      <div role="status" aria-live="polite" className="space-y-3">
+        <p className="label">{a.status === 'queued' ? 'Waiting for a free worker' : 'Running'}{elapsed != null && <span className="ml-2 font-mono normal-case tracking-normal text-faint">{mmss(elapsed)}</span>}</p>
+        <p className="text-sm">{a.stage && a.stage !== 'Queued' ? a.stage : 'Waiting to start'}</p>
       </div>
-      <p className="font-mono text-xs text-faint">{p}%</p>
+      <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p} aria-label="Analysis progress" className="h-1.5 w-full bg-white/10">
+        <div className="h-full bg-gold transition-[width] duration-500" style={{ width: `${p}%` }} />
+      </div>
+      <p className="font-mono text-xs text-faint">{p}% · {TYPICAL[a.kind]}</p>
+      {reconnecting && <p role="alert" className="text-xs text-sev-moderate">Connection lost. Reconnecting{lastOk ? `… last update ${mmss((now - lastOk) / 1000)} ago` : '…'} The analysis keeps running on the server.</p>}
+      <p className="text-xs text-mute">You can close this tab: the result will be waiting in your archive.</p>
+      {onCancel && <div className="flex items-center gap-3">
+        <Button variant="quiet" className="min-h-[36px] px-2" loading={cancelling} onClick={async () => { setCancelling(true); await onCancel(); setCancelling(false) }}>Cancel analysis</Button>
+        <span className="text-xs text-faint">{a.status === 'queued' ? 'It has not started, so it will not count toward today’s limit.' : 'It has started, so it still counts toward today’s limit.'}</span>
+      </div>}
     </div>
   )
 }
@@ -82,17 +108,17 @@ function Summary({ a, geoState }) {
 }
 
 export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifeline }) {
-  const { analysis: a, error, loading, retry } = job
+  const { analysis: a, error, loading, retry, cancel, reconnecting, lastOk } = job
   if (loading && !a) return <div className="space-y-3"><Skeleton className="h-6 w-2/3" /><Skeleton className="h-24" /><Skeleton className="h-16" /></div>
-  if (error && !a) return <ErrorState error={error} onRetry={retry} title="Could not load this analysis" />
+  if (error && !a) return <AnalysisError error={error} onRetry={retry} title="Could not load this analysis" />
   if (!a) return null
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
         <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 className="display mt-1 text-2xl leading-tight">{a.title}</h2></div>
-        <Button variant="quiet" className="min-h-[36px] px-2" onClick={onNew}>New</Button>
+        <Button variant="quiet" className="min-h-[36px] shrink-0 px-2" onClick={onNew}>New analysis</Button>
       </div>
-      {(a.status === 'queued' || a.status === 'running' || a.status === 'failed') && <JobProgress a={a} onRetry={onNew} />}
+      {a.status !== 'succeeded' && <JobProgress a={a} onRetry={onNew} onCancel={a.status === 'queued' || a.status === 'running' ? cancel : null} reconnecting={reconnecting} lastOk={lastOk} />}
       {a.status === 'succeeded' && a.result && (
         <>
           <Summary a={a} geoState={geoState} />
