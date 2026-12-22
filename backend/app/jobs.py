@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app.config import get_settings
 from app.db import session_scope
@@ -111,6 +111,8 @@ def execute(analysis_id: str) -> None:
         a = db.get(Analysis, analysis_id)
         if a is None:  # deleted while running
             return
+        # Replace, not append: a re-run analysis (resumed after a restart) must not collide with earlier files.
+        db.execute(delete(AnalysisFile).where(AnalysisFile.analysis_id == analysis_id))
         for name, (data, ctype) in out.files.items():
             db.add(AnalysisFile(analysis_id=analysis_id, name=name, content_type=ctype, data=data, size=len(data)))
         a.status, a.result, a.headline, a.level = "succeeded", out.result, out.headline[:200], out.level

@@ -145,3 +145,10 @@ def test_load_network_errors_instead_of_hanging(monkeypatch):
     with pytest.raises(lifeline.AnalysisError) as e:
         lifeline.load_network([72.999, 18.999, 73.001, 19.004])
     assert e.value.code == "upstream_unavailable"
+
+
+def test_lifeline_headline_grammar():
+    from app.services import briefing
+    s = {"total": 26, "cut_off": 1, "limited": 1, "accessible": 24, "roads_blocked_km": 1.0}
+    h = briefing.lifeline("around Vashi", s, [], ["hospital", "police"], [])["headline"]
+    assert h == "1 of 26 hospitals and police stations around Vashi is cut off and 1 needs a detour of at least 20%."

@@ -131,3 +131,17 @@ def test_runs_past_the_deadline_fail_at_their_next_stage(authed, fake_runner, mo
     a = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]
     assert a["status"] == "failed" and a["error"]["code"] == "timeout"
     assert not fake_runner  # stopped at its first report, before finishing
+
+
+def test_restart_fails_running_jobs_and_resumes_queued_ones(authed, fake_runner):
+    from app.db import session_scope
+    from app.models import Analysis
+    ids = [authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"] for _ in range(2)]
+    with session_scope() as db:  # as if the process died: one mid-run, one still waiting in the queue
+        db.get(Analysis, ids[0]).status = "running"
+        db.get(Analysis, ids[1]).status = "queued"
+    fake_runner.clear()
+    jobs.recover_interrupted()
+    died, resumed = (authed.get(f"/api/analyses/{i}").json()["analysis"] for i in ids)
+    assert died["status"] == "failed" and died["error"]["code"] == "interrupted"
+    assert resumed["status"] == "succeeded" and len(fake_runner) == 1

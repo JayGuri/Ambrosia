@@ -10,6 +10,9 @@ def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
     return {"source": "rules", "headline": headline, "bullets": [b for b in bullets if b], "caveats": caveats}
 
 
+PLURAL = {"police": "police stations"}
+
+
 def where(place: dict) -> str:
     """"in X" when the analysis was clipped to the place's outline, "around X" when only its bounding box was used."""
     return f"{'in' if place.get('boundary') else 'around'} {place['name']}"
@@ -74,14 +77,14 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
              extra_caveats: list[str] | None = None) -> dict[str, Any]:
     name = place.split(",")[0]
     total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
-    kinds = " and ".join(t.replace("_", " ") + "s" for t in types[:2]) + (" and more" if len(types) > 2 else "")
+    kinds = " and ".join(PLURAL.get(t, t.replace("_", " ") + "s") for t in types[:2]) + (" and more" if len(types) > 2 else "")
     if not cut and not lim:
         head = f"All {total} {kinds} {name} stay reachable by road from the hub."
     else:
-        parts = ([f"{cut} of {total} {kinds} {name} are cut off"] if cut else
+        parts = ([f"{cut} of {total} {kinds} {name} {'is' if cut == 1 else 'are'} cut off"] if cut else
                  [f"No {kinds} {name} are cut off"])
         if lim:
-            parts.append(f"{lim} need a detour of at least 20%")
+            parts.append(f"{lim} {'needs' if lim == 1 else 'need'} a detour of at least 20%")
         head = " and ".join(parts) + "."
     bullets = [f"{summary['roads_blocked_km']:,.1f} km of road run through the flood area and are treated as closed."]
     flooded = [f for f in facilities if f["flooded"]]
