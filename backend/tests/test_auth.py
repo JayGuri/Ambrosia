@@ -265,3 +265,25 @@ def test_trusted_device_skips_a_saturated_ip_ceiling(client):
     assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 200
     client.cookies.clear()
     assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 429
+
+
+def test_known_device_has_its_own_failure_bucket(client):
+    """Strangers sharing the owner's address (or a misattributed one) can't fill the owner's bucket."""
+    signup(client)
+    device = next(c.value for c in client.cookies.jar if c.name == "ambrosia_device")
+    client.cookies.clear()
+    for _ in range(12):  # without the cookie: fills the email|address pair
+        client.post("/api/auth/login", json={"email": "ana@example.org", "password": "wrong-password"})
+    assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 429
+    client.cookies.set("ambrosia_device", device)
+    assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 200
+
+
+def test_proxy_hops_landing_on_a_private_hop_is_logged(monkeypatch, caplog):
+    from app.config import get_settings
+    from app.security import _warn_hops, client_ip
+    _warn_hops.cache_clear()
+    monkeypatch.setattr(get_settings(), "proxy_hops", 1)
+    with caplog.at_level("WARNING", logger="app.security"):
+        assert client_ip(_req("10.0.0.5", "203.0.113.9, 10.1.2.3")) == "10.1.2.3"
+    assert "Raise PROXY_HOPS" in caplog.text

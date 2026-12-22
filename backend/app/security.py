@@ -3,9 +3,11 @@ login throttling and plan quotas."""
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
 import ipaddress
+import logging
 import threading
 import time
 from collections import defaultdict, deque
@@ -21,6 +23,8 @@ from app.config import PLAN_LIMITS, get_settings
 from app.db import get_db
 from app.errors import ApiError
 from app.models import User
+
+log = logging.getLogger(__name__)
 
 COOKIE = "ambrosia_session"
 ALGO = "HS256"
@@ -157,6 +161,12 @@ precheck_limiter = SlidingLimiter(20, 3600)
 reset_mail_limiter = SlidingLimiter(3, 3600)
 
 
+@functools.cache
+def _warn_hops(host: str) -> None:
+    log.warning("PROXY_HOPS picked the non-public address %s: every visitor may share one login limit. "
+                "Raise PROXY_HOPS to skip the proxy hops (README: Check the client address).", host)
+
+
 def client_ip(request: Request) -> str:
     """Client address; IPv6 collapses to its /64, since one subscriber typically owns a whole /64.
 
@@ -169,6 +179,11 @@ def client_ip(request: Request) -> str:
         chain = [h.strip() for h in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if h.strip()]
         if len(chain) >= hops:
             host = chain[-hops]
+            try:
+                if not ipaddress.ip_address(host).is_global:  # one of our own proxies: PROXY_HOPS is too low
+                    _warn_hops(host)
+            except ValueError:
+                pass
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:

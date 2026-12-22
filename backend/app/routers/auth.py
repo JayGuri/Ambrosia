@@ -100,8 +100,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     user = db.scalar(select(User).where(User.email == email))
     # A browser that has signed in to this account before skips the shared ceilings, so neither a flood against the
     # account nor a crowded (or misattributed) address can lock the owner out of their usual devices.
-    slots = [(login_limiter, pair)]
-    if not trusted_device(request, user):
+    # Known devices count failures in a bucket of their own that strangers can't fill.
+    known = trusted_device(request, user)
+    own = f"dev:{user.id}" if known else pair
+    slots = [(login_limiter, own)]
+    if not known:
         slots += [(ip_limiter, ip), (account_limiter, f"email:{email}")]
     # Reserve the attempt in every limiter before checking the password, so parallel requests can't overshoot.
     taken = []
@@ -120,7 +123,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         raise ApiError(401, "invalid_credentials", "Email or password is incorrect.")
     for lim, key in taken:
         lim.release(key)
-    login_limiter.reset(pair)
+    login_limiter.reset(own)
     issue_session(response, user)
     remember_device(response, user)
     return {"user": user_dict(db, user)}
