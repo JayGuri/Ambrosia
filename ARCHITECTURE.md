@@ -11,8 +11,8 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
                                         ├─ analyses    job runner: detection | forecast | risk | lifeline
                                         │    ├─ sar/       Sentinel-1 RTC change detection   ← Planetary Computer STAC
                                         │    ├─ forecast/  calibrated flood-probability model ← Open-Meteo (ERA5, forecast, GloFAS)
-                                        │    ├─ risk/      district hazard × exposure × vulnerability ← OSM admin, Cop-DEM, WorldCover, JRC GSW, HRSL
-                                        │    └─ lifeline/  road-network accessibility (OSMnx + Dijkstra) ← OSM
+                                        │    ├─ risk       unit hazard × exposure × vulnerability ← geoBoundaries / OSM admin, Cop-DEM, WorldCover, JRC GSW, HRSL
+                                        │    └─ lifeline   road-network accessibility (OSMnx graph + Dijkstra) ← OSM via Overpass
                                         ├─ billing     Razorpay orders + signature verification, plan quotas
                                         └─ SQLAlchemy ─▶ SQLite (dev/test) | PostgreSQL (prod)
 ```
@@ -27,11 +27,13 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | D2 | Microsoft Planetary Computer for SAR/terrain/land cover/water | Google Earth Engine | Same Sentinel-1 data, anonymous SAS tokens, runs anywhere with no credentials |
 | D3 | Forecast model trained on **GDACS flood events** (real labels) with Open-Meteo ERA5 + GloFAS features; scikit-learn gradient boosting + calibration | Keep LSTM | Old labels were synthetic. Daily tabular features need no sequence model; GBM trains in seconds on CPU and is explainable |
 | D4 | Risk = transparent index over real OSM admin units | Point system on invented districts | No ground-truth "risk" labels exist; an honest index with visible drivers beats an unvalidated model |
-| D5 | In-process job runner (`ThreadPoolExecutor`), job state in the DB | Celery + Redis | Jobs take 10 s–5 min at low volume; DB state survives polling and restarts. Ceiling: one API process; upgrade by moving `jobs.submit` to a queue |
+| D5 | In-process job runner (`ThreadPoolExecutor` fed from a plan-priority heap: enterprise → pro → free, FIFO within a plan), job state in the DB, soft 15-min cap checked at each stage report | Celery + Redis | Jobs take 10 s–5 min at low volume; DB state survives polling and restarts (running → `interrupted`, queued → resumed). Ceiling: one API process; upgrade by moving `jobs.submit` to a queue |
 | D6 | JWT in an **httpOnly, SameSite=Lax** cookie; same-origin SPA (Vite proxy in dev, FastAPI serves the SPA in prod) | JWT in localStorage | XSS cannot steal it; no tokens in URLs; SameSite blocks cross-site POSTs |
 | D7 | SQLAlchemy 2 + Alembic; SQLite default, Postgres via `DATABASE_URL` | MongoDB | Relational ownership (user → analyses), migrations, zero-setup dev |
 | D8 | Deterministic briefing generated from computed numbers; optional LLM rewrite only with `ANTHROPIC_API_KEY`, rejected if it introduces numbers absent from the source | LLM-only narrative | No hallucinated figures; works with no keys |
 | D9 | **No mock data anywhere.** A failure is shown as a failure with its reason and a retry. | "Simulated" fallbacks | Honesty is a product requirement |
+| D10 | Every upstream call is budgeted: our own Overpass client rotates three mirrors within a time budget; OSM roads are fetched with it and only *built* by OSMnx | OSMnx's downloader | OSMnx retries 429/502/504 forever, which hung jobs for minutes or indefinitely |
+| D11 | Analyses clip to the place's real outline (Nominatim polygon, validated) when one exists, not its bounding box | bbox only | A district's bbox can be 2× its area; counts must be inside the place |
 
 ## 3. Data sources (free and keyless unless noted)
 
@@ -41,12 +43,13 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | Planetary Computer `jrc-gsw` | Permanent water (occurrence) | STAC |
 | Planetary Computer `cop-dem-glo-30/90` | Slope mask, low-lying share | STAC |
 | Planetary Computer `esa-worldcover` | Built-up share | STAC |
-| Meta HRSL COGs (AWS open data) | Population | HTTPS COG |
+| Meta HRSL global VRT (AWS open data) | Population, summed onto the analysis grid | `/vsicurl/` VRT, 1 arcsec |
+| geoBoundaries gbOpen | Admin units for risk (finest ADM1–3 level with ≤ 40 units) | REST, simplified GeoJSON |
 | Open-Meteo archive (ERA5) | Training features, climatology | REST |
 | Open-Meteo forecast | Next 7–16 days precipitation, soil moisture | REST |
 | Open-Meteo Flood API (GloFAS) | River discharge forecast + reanalysis | REST |
 | GDACS events API | Flood ground truth for training | REST |
-| Nominatim / Overpass (OSM) | Geocoding, admin boundaries, facilities, roads | REST (UA required, cached) |
+| Nominatim / Overpass (OSM) | Geocoding (Accept-Language forwarded), fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |
 | Razorpay *(keys)* | Paid plans | `RAZORPAY_KEY_ID/SECRET`, server-side only |
 | Google OAuth *(keys)* | Social login | `GOOGLE_CLIENT_ID/SECRET` |
 | Anthropic *(optional)* | Narrative rewrite of the briefing | `ANTHROPIC_API_KEY` |
@@ -56,16 +59,21 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 Base path `/api`. JSON. Session cookie `ambrosia_session`. Everything except `health`, `auth/*`, `billing/plans` and `forecast/model` requires a session, else `401`.
 
 **Error shape (all non-2xx):** `{"error": {"code": "snake_case", "message": "Human sentence.", "details": object|null}}`
-Codes: `unauthorized`, `invalid_credentials`, `forbidden`, `not_found`, `validation_error` (422, `details.fields: {field: msg}`), `rate_limited` (429 + `Retry-After`), `quota_exceeded` (429), `upstream_unavailable` (502/503), `conflict` (409), `billing_disabled` (503), `invalid_signature` (400), `internal` (500).
+HTTP codes: `unauthorized`, `invalid_credentials`, `not_found`, `validation_error` (422, `details.fields: {field: msg}`), `payload_too_large` (413, body > 1 MB), `rate_limited` (429 + `Retry-After`), `quota_exceeded` (429), `model_unavailable` (503, forecast refused before queuing, quota untouched), `provider_disabled` / `billing_disabled` (503), `upstream_unavailable` (502/503), `conflict` (409), `invalid_signature` (400), `internal` (500).
+Analysis failure codes (in `analysis.error.code`): `no_scenes`, `no_coverage` (detection) · `no_units` (risk) · `bad_flood_source`, `hub_flooded`, `no_facilities`, `no_roads` (lifeline) · `upstream_unavailable`, `timeout`, `interrupted`, `internal`, `unsupported`.
+OAuth redirects: `/login?error=oauth_failed|account_exists` (an email that already has a password or another Google account is never auto-linked).
 
 ### Types
 
 ```ts
-User   = { id, email, name: string|null, plan: "free"|"pro"|"enterprise", auth_provider: "local"|"google",
+User   = { id, email, name: string|null, plan: "free"|"pro"|"enterprise" /*effective: expired paid → free*/,
+           plan_expires_at: ISO8601|null, auth_provider: "local"|"google",
            created_at: ISO8601, usage: { analyses_today: number, daily_limit: number } }
 BBox   = [west, south, east, north]
 Place  = { name, display_name, lat, lon, bbox: BBox, kind: string, osm_type: string|null, osm_id: number|null,
            area_km2: number|null, boundary: GeoJSON.Geometry|null }        // boundary simplified
+// Area params accept place.boundary: (Multi)Polygon, ≤ 5,000 coordinates, valid, intersecting bbox; anything else
+// is dropped (non-polygons) or rejected (422). Size limits use the bbox: detection 25,000 · risk 400,000 · lifeline 3,600 km².
 AnalysisKind   = "detection"|"forecast"|"risk"|"lifeline"
 AnalysisStatus = "queued"|"running"|"succeeded"|"failed"
 Level  = "none"|"low"|"moderate"|"high"|"severe"                           // one severity scale app-wide
@@ -83,7 +91,7 @@ Briefing = { source: "rules"|"llm", headline: string, bullets: string[], caveats
 | GET | `/health` | — | `{status:"ok"|"degraded", version, checks:{db:bool}}` |
 | GET | `/auth/providers` | — | `{google: bool}` |
 | POST | `/auth/signup` | `{email, password (≥10 chars), name?}` | `201 {user}` + cookie · `409 conflict` |
-| POST | `/auth/login` | `{email, password}` | `{user}` + cookie · `401 invalid_credentials` · `429` after 10 failures / 15 min / IP |
+| POST | `/auth/login` | `{email, password}` | `{user}` + cookie · `401 invalid_credentials` · `429` per email+IP (10 / 15 min), per IP (50; IPv6 by /64) and per account (100, skipped for a signed trusted-device cookie) |
 | POST | `/auth/logout` | — | `204`, cookie cleared |
 | GET | `/auth/me` | — | `{user}` |
 | PATCH | `/auth/me` | `{name}` | `{user}` |
@@ -91,15 +99,15 @@ Briefing = { source: "rules"|"llm", headline: string, bullets: string[], caveats
 | GET | `/auth/google/callback` | `code, state` | 302 → `/app`, or `/login?error=oauth_failed` |
 | GET | `/places/search` | `q` (2–200), `limit` ≤ 8 | `{items: Place[]}` |
 | GET | `/places/reverse` | `lat, lon` | `{place: Place}` |
-| POST | `/analyses` | `{kind, params}` | `202 {analysis}` · `429 quota_exceeded` · `422` |
+| POST | `/analyses` | `{kind, params}` | `202 {analysis}` · `429 quota_exceeded` (atomic daily counter; deleting does not refund) · `503 model_unavailable` · `422` |
 | GET | `/analyses` | `kind?, status?, limit≤50, before?` | `{items: AnalysisSummary[], next_before: string|null}` |
 | GET | `/analyses/{id}` | — | `{analysis}` (owner only; others → 404) |
 | DELETE | `/analyses/{id}` | — | `204` |
 | GET | `/analyses/{id}/files/{name}` | — | PNG / GeoJSON bytes |
-| GET | `/forecast/model` | — | `{version, trained_at, n_events, n_samples, metrics:{roc_auc, pr_auc, brier, baseline_pr_auc}, features:[{name,label}]}` |
+| GET | `/forecast/model` | — | `model_card.json` written by `ml/train.py` (metrics, baselines, calibration table, limitations) · `503 model_unavailable` |
 | GET | `/billing/plans` | — | `{enabled, plans:[{id, name, price_inr, daily_analyses, features:string[]}]}` |
 | POST | `/billing/orders` | `{plan:"pro"|"enterprise"}` | `{order_id, amount, currency, key_id}` · `503 billing_disabled` |
-| POST | `/billing/verify` | `{razorpay_order_id, razorpay_payment_id, razorpay_signature}` | `{user}` · `400 invalid_signature` |
+| POST | `/billing/verify` | `{razorpay_order_id, razorpay_payment_id, razorpay_signature}` | `{user}` · `400 invalid_signature`. One-time: an atomic `created → paid` update grants 30 days of the plan; replays grant nothing |
 
 Clients poll `GET /analyses/{id}` every 2 s while it is `queued|running`.
 
@@ -107,7 +115,7 @@ Clients poll `GET /analyses/{id}` every 2 s while it is `queued|running`.
 
 **detection** (Sentinel-1 change detection)
 ```ts
-params = { place:{name, bbox}, pre:{start, end}, post:{start, end} }
+params = { place:{name, bbox, boundary?}, pre:{start, end}, post:{start, end} }
   // each window 6–60 days; pre.end < post.start; post.end ≤ today; bbox ≤ 25,000 km² → else 422
 DetectionResult = {
   stats: { aoi_km2, flood_km2, flood_pct, permanent_water_km2, resolution_m, scenes_pre, scenes_post,
@@ -130,7 +138,8 @@ ForecastResult = {
   days: [{ date, probability /*calibrated*/, level, precip_mm, precip_72h_mm, soil_moisture,
            discharge_m3s|null, discharge_ratio|null /*÷ local median*/ }],
   peak: { date, probability, level },
-  drivers: [{ feature, label, value, unit, percentile /*0..100 vs local climatology*/, direction:"up"|"down" }],
+  drivers: [{ feature, label, value, unit, percentile /*0..100 vs the training set's non-flood days*/, direction:"up"|"down" }],
+  // drivers = one-at-a-time ablation of the explainable features at the peak day
   river: { has_river: boolean, discharge_p95_m3s: number|null },
   model: { version, roc_auc, pr_auc },
   briefing: Briefing
@@ -139,24 +148,27 @@ ForecastResult = {
 
 **risk** (district ranking)
 ```ts
-params = { place:{name, bbox, osm_type?, osm_id?} }
-RiskResult = { admin_level, unit_label, districts_file: "districts.geojson", districts: DistrictRisk[] /*score desc*/,
-               weights:{hazard, exposure, vulnerability}, briefing: Briefing }
+params = { place:{name, bbox, boundary?, osm_type?, osm_id?} }
+RiskResult = { admin_level, unit_label, boundary_source: "geoBoundaries"|"OpenStreetMap"|"grid",
+               districts_file: "districts.geojson", districts: DistrictRisk[] /*score desc*/,
+               weights:{hazard, exposure, vulnerability}, flood_source?: {analysis_id, post_end}, briefing: Briefing }
+// flood_source: the user's newest succeeded detection overlapping the place; flooded_pct is reported, not scored
 DistrictRisk = { id, name, score /*0..100*/, level, hazard, exposure, vulnerability /*0..1*/, population, area_km2,
-                 low_lying_pct, steep_pct, built_pct, water_recurrence_pct, rain_72h_mm, flooded_pct|null, drivers: string[] }
+                 low_lying_pct, steep_pct, built_pct, water_recurrence_pct, rain_72h_mm, hospitals|null, flooded_pct|null,
+                 drivers: string[] }
 ```
 
 **lifeline** (road access to critical facilities)
 ```ts
-params = { place:{name, bbox},
+params = { place:{name, bbox, boundary?},
            flood: {source:"detection", analysis_id} | {source:"circle", lat, lon, radius_m /*100–20000*/},
            hub?: {lat, lon}, facility_types: ("hospital"|"clinic"|"school"|"fire_station"|"police"|"shelter")[] }
 LifelineResult = {
-  hub: {lat, lon, snapped: boolean},
+  hub: {lat, lon, snapped: true, moved_km /*>0 when a defaulted, flooded hub moved to the nearest dry road*/},
   summary: { total, accessible, limited, cut_off, roads_blocked_km },
   facilities: [{ id, name, type, lat, lon, status:"accessible"|"limited"|"cut_off",
                  baseline_m|null, crisis_m|null, detour_factor|null }],
-  layers_file: "lifeline.geojson",  // properties.layer ∈ flood | blocked_road | route_baseline | route_crisis | facility
+  layers_file: "lifeline.geojson",  // properties.layer ∈ flood | blocked_road | route_baseline | route_crisis | facility | hub
   briefing: Briefing
 }
 ```
@@ -165,7 +177,7 @@ LifelineResult = {
 
 ```
 users(id uuid pk, email unique (lower-cased), name, password_hash null, auth_provider, google_sub unique null,
-      plan default 'free', created_at, updated_at)
+      plan default 'free', plan_expires_at null, usage_day date null, usage_count int default 0, created_at, updated_at)
 analyses(id uuid pk, user_id fk→users cascade, kind, status, stage, progress, title, place_name, lat, lon,
          bbox json, params json, result json, headline, level, error_code, error_message,
          created_at, started_at, finished_at)    idx(user_id, created_at), idx(status)
@@ -174,7 +186,15 @@ payments(id pk, user_id fk, provider_order_id unique, provider_payment_id unique
          status 'created'|'paid'|'failed', created_at)
 ```
 Files (PNG/GeoJSON, typically 50 KB–2 MB) are stored in the DB: one store, one backup, safe on ephemeral-disk hosts.
-Login-attempt limiting is in memory, per process (see D5's ceiling).
+Login-attempt limiting is in memory, per process (see D5's ceiling); keys are bounded and swept.
+
+## 5a. Security
+
+Sessions: HS256 JWT with `typ: "session"` in an httpOnly, SameSite=Lax cookie (Secure in prod). Responses carry
+`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options: DENY`, HSTS in prod, and the app shell (everything
+outside `/api`) a CSP: own origin plus CARTO, Cesium ion/Bing, Google Fonts and Razorpay; no inline scripts;
+`'unsafe-eval'` only because Cesium's Viewer widgets use Knockout (upgrade path: `CesiumWidget` + `@cesium/engine`).
+Request bodies are capped at 1 MB by a pure-ASGI middleware. The Docker image runs as a non-root user.
 
 ## 6. Frontend
 
@@ -182,13 +202,16 @@ React 18 + Vite + React Router 6 + Zustand (session/UI state only) + Tailwind + 
 
 Routes: `/` landing · `/methodology` (public: data, models, metrics, limitations) · `/login` · `/signup` · `/app` (globe workspace; `?a=<id>` deep-links a result) · `/app/archive` · `/app/analyses/:id` (full report + PDF) · `/app/account` · `*` 404.
 
-All server calls go through `src/api/client.js`: `credentials:'include'`, a uniform `ApiError {status, code, message, fields}`, and on `401` the session is cleared and the user is redirected to `/login?next=`.
+All server calls go through `src/api/client.js`: `credentials:'include'`, a uniform `ApiError {status, code, message, fields}`, and on `401` the session is cleared and the user is redirected to `/login?next=`. Only a 401 signs out: if `/auth/me` fails otherwise the guard shows "can't be reached" with a retry. Client-side validation mirrors the server's area limits (`bboxKm2`).
 
 ## 7. Repository layout
 
 ```
-backend/   app/{main,config,db,models,security,errors,jobs}.py  app/routers/  app/services/{sar,forecast,risk,lifeline,places,briefing,billing}/
-           ml/{build_dataset.py, train.py, artifacts/, MODEL_CARD.md, data/}   tests/   alembic/   requirements*.txt
+backend/   app/{main,config,db,models,schemas,security,errors,jobs,runners}.py
+           app/routers/{auth,places,analyses,forecast,billing}.py
+           app/services/{http,pc,raster,osm,places,briefing,risk,lifeline}.py  app/services/sar/{detect,render,run}.py
+           app/services/forecast/{features,predict}.py
+           ml/{build_dataset.py, train.py, artifacts/, data/ (gitignored)}   tests/   alembic/   requirements*.txt
 frontend/  src/{app,routes,components,features,api,lib,styles}
 Dockerfile   docker-compose.yml   .github/workflows/ci.yml
 ```
