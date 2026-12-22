@@ -87,3 +87,9 @@ def test_to_db_and_grid():
     g = make_grid([68.0, 27.0, 69.0, 28.0], 20, max_px=1000)
     assert max(g.width, g.height) <= 1000 and abs(g.resolution_m - 111) < 15
     assert abs(float(g.pixel_area_km2().sum() * g.width) - 11_000) / 11_000 < 0.03
+
+
+def test_briefing_preposition_follows_clipping():
+    from app.services import briefing
+    assert briefing.where({"name": "Larkana District", "boundary": {"type": "Polygon"}}) == "in Larkana District"
+    assert briefing.where({"name": "Larkana District"}) == "around Larkana District"

@@ -15,7 +15,10 @@ const BLURB = {
   lifeline: 'See which hospitals and schools are cut off by road.',
 }
 const FACILITIES = [['hospital', 'Hospitals'], ['clinic', 'Clinics'], ['school', 'Schools'], ['fire_station', 'Fire stations'], ['police', 'Police'], ['shelter', 'Shelters']]
-const MAX_KM2 = 25000
+// Mirrors backend LIMITS_KM2 and bbox_area_km2 (schemas.py): the server limits on the bounding box, not the outline.
+export const LIMITS_KM2 = { detection: 25000, risk: 400000, lifeline: 3600 }
+export const bboxKm2 = ([w, s, e, n]) => Math.abs(e - w) * 111.32 * Math.abs(n - s) * 111.32 * Math.cos(((s + n) / 2) * Math.PI / 180)
+const LABEL = { detection: "Detection", risk: "District risk", lifeline: "Lifeline" }
 
 export function buildParams(kind, place, f) {
   const area = ['Polygon', 'MultiPolygon'].includes(place.boundary?.type)
@@ -37,7 +40,9 @@ export function validate(kind, place, f) {
   if (kind !== 'forecast' && !place.bbox) e.place = 'This place has no extent. Pick another result.'
   if (kind === 'detection') {
     Object.assign(e, validateWindows(f))
-    if (place.area_km2 > MAX_KM2) e.place = `This area is ${Math.round(place.area_km2).toLocaleString()} km². Detection supports up to ${MAX_KM2.toLocaleString()} km², so choose a smaller place.`
+  }
+  if (LIMITS_KM2[kind] && place.bbox && bboxKm2(place.bbox) > LIMITS_KM2[kind]) {
+    e.place = `This area spans ${Math.round(bboxKm2(place.bbox)).toLocaleString()} km². ${LABEL[kind]} supports up to ${LIMITS_KM2[kind].toLocaleString()} km², so choose a smaller place.`
   }
   if (kind === 'lifeline') {
     if (f.source === 'detection' && !f.detectionId) e.detectionId = 'Choose one of your succeeded detections.'

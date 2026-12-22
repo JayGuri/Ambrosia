@@ -10,13 +10,18 @@ def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
     return {"source": "rules", "headline": headline, "bullets": [b for b in bullets if b], "caveats": caveats}
 
 
+def where(place: dict) -> str:
+    """"in X" when the analysis was clipped to the place's outline, "around X" when only its bounding box was used."""
+    return f"{'in' if place.get('boundary') else 'around'} {place['name']}"
+
+
 def detection(place: str, stats: dict, severity: str, confidence: dict, depth: dict, patches: list[dict],
               comparison: dict | None) -> dict[str, Any]:
     name = place.split(",")[0]
     if severity == "none":
-        head = f"No significant new flooding detected around {name}."
+        head = f"No significant new flooding detected {name}."
     else:
-        head = (f"{stats['flood_km2']:,.1f} km² of newly flooded land around {name} "
+        head = (f"{stats['flood_km2']:,.1f} km² of newly flooded land {name} "
                 f"({stats['flood_pct']:.1f}% of observed land): {severity} flooding.")
     bullets = []
     if patches:
@@ -44,9 +49,9 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
 def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str]) -> dict[str, Any]:
     name = place.split(",")[0]
     if not districts:
-        return _b(f"No {unit_label}s could be scored around {name}.", [], caveats)
+        return _b(f"No {unit_label}s could be scored {name}.", [], caveats)
     top = districts[0]
-    head = f"{top['name']} is the highest-risk {unit_label} around {name}: score {top['score']:.0f} of 100 ({top['level']})."
+    head = f"{top['name']} is the highest-risk {unit_label} {name}: score {top['score']:.0f} of 100 ({top['level']})."
     counts: dict[str, int] = {}
     for d in districts:
         counts[d["level"]] = counts.get(d["level"], 0) + 1
@@ -71,10 +76,10 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
     total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
     kinds = " and ".join(t.replace("_", " ") + "s" for t in types[:2]) + (" and more" if len(types) > 2 else "")
     if not cut and not lim:
-        head = f"All {total} {kinds} around {name} stay reachable by road from the hub."
+        head = f"All {total} {kinds} {name} stay reachable by road from the hub."
     else:
-        parts = ([f"{cut} of {total} {kinds} around {name} are cut off"] if cut else
-                 [f"No {kinds} around {name} are cut off"])
+        parts = ([f"{cut} of {total} {kinds} {name} are cut off"] if cut else
+                 [f"No {kinds} {name} are cut off"])
         if lim:
             parts.append(f"{lim} need a detour of at least 20%")
         head = " and ".join(parts) + "."

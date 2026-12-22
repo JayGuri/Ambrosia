@@ -151,7 +151,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
               "flood_geojson_file": "flood.geojson", "overlay": {"file": "overlay.png", "bbox": list(grid.bbox)},
               "panel_file": "panel.png", "comparison": comparison,
               "scenes": {"pre": [i["id"] for i in pre_items], "post": [i["id"] for i in post_items]},
-              "briefing": briefing.detection(params["place"]["name"], stats, severity, conf, depth, patches,
+              "briefing": briefing.detection(briefing.where(params["place"]), stats, severity, conf, depth, patches,
                                              comparison)}
     headline = result["briefing"]["headline"]
     return jobs.JobOutput(result=result, headline=headline, level=severity, files=files)

@@ -15,3 +15,15 @@ describe('buildParams', () => {
     expect(buildParams('forecast', place, {}).place).toEqual({ name: 'Larkana District', lat: 27.5, lon: 68.2 })
   })
 })
+
+describe('validate area limits', () => {
+  it('matches the server bbox formula per analysis kind', async () => {
+    const { validate, bboxKm2 } = await import('./ToolForms')
+    expect(Math.round(bboxKm2([68, 27, 68.4, 27.7]))).toBe(3082) // backend bbox_area_km2 gives 3082 too
+    const big = { ...place, bbox: [67.8, 27, 68.6, 27.9] }
+    const lf = { source: 'circle', radius: 1000, types: ['hospital'] }
+    expect(validate('lifeline', big, lf).place).toMatch(/Lifeline supports up to 3,600 km²/)
+    expect(validate('lifeline', place, lf).place).toBeUndefined()
+    expect(validate('risk', big, {}).place).toBeUndefined()
+  })
+})

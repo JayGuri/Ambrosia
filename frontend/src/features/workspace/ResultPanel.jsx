@@ -2,6 +2,7 @@ import { Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../.
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
 import { KIND_LABEL, fmt, pct, day } from '../../lib/format'
+import { LIMITS_KM2, bboxKm2 } from './ToolForms'
 
 export const LAYERS = {
   detection: [['overlay', 'Radar flood overlay'], ['polygons', 'Flood polygons']],
@@ -94,7 +95,9 @@ export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifel
           <Layers kind={a.kind} vis={vis} setVis={setVis} />
           <div className="flex flex-wrap gap-2">
             <LinkButton to={`/app/analyses/${a.id}`}>Open full report</LinkButton>
-            {a.kind === 'detection' && <Button variant="ghost" onClick={() => onLifeline(a.id)}>Check lifeline access</Button>}
+            {a.kind === 'detection' && (bboxKm2(a.place.bbox) <= LIMITS_KM2.lifeline
+              ? <Button variant="ghost" onClick={() => onLifeline(a.id)}>Check lifeline access</Button>
+              : <p className="text-xs text-faint">Lifeline access needs an area under {LIMITS_KM2.lifeline.toLocaleString()} km²; run a detection on a smaller place to check roads.</p>)}
           </div>
         </>
       )}

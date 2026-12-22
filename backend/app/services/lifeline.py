@@ -230,7 +230,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     hub_out = {"lat": round(hub_pt.y, 6), "lon": round(hub_pt.x, 6), "snapped": True}
     result = {"hub": hub_out, "summary": summary, "facilities": results, "layers_file": "lifeline.geojson",
               "flood_source": fl["source"],
-              "briefing": briefing.lifeline(params["place"]["name"], summary, results, params["facility_types"],
+              "briefing": briefing.lifeline(briefing.where(params["place"]), summary, results, params["facility_types"],
                                                 caveats)}
     level = "none" if not summary["cut_off"] and not summary["limited"] else \
         "severe" if summary["cut_off"] / summary["total"] >= 0.3 else \

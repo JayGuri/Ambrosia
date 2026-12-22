@@ -236,7 +236,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     result = {"admin_level": admin_level, "unit_label": unit_label, "boundary_source": source,
               "districts_file": "districts.geojson",
               "districts": districts, "weights": WEIGHTS,
-              "briefing": briefing.risk(params["place"]["name"], unit_label, districts, caveats)}
+              "briefing": briefing.risk(briefing.where(params["place"]), unit_label, districts, caveats)}
     files = {"districts.geojson": (json.dumps({"type": "FeatureCollection", "features": feats},
                                               separators=(",", ":")).encode(), "application/geo+json")}
     top = districts[0] if districts else None

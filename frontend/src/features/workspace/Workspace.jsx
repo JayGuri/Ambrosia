@@ -12,6 +12,13 @@ import { toast } from '../../app/toast'
 import Boundary from '../../components/Boundary'
 
 const GlobeStage = lazy(() => import('./GlobeStage'))
+// A deep-linked analysis carries its place; keep it (with its outline) when chaining into a new analysis.
+export function placeFromAnalysis(a) {
+  if (!a?.place) return null
+  const p = a.params?.place || {}
+  return { ...a.place, display_name: a.place.name, ...(p.boundary ? { boundary: p.boundary } : {}) }
+}
+
 const GEO_FILE = { detection: ['flood', 'flood.geojson'], risk: ['districts', 'districts.geojson'], lifeline: ['layers', 'lifeline.geojson'] }
 
 function Recent({ onOpen, version }) {
@@ -84,7 +91,7 @@ export default function Workspace() {
         <div className="scroll-y min-h-0 flex-1 px-4 pb-5">
           {id ? (
             <ResultPanel job={job} geoState={geoState} vis={vis} setVis={setVis} onNew={onNew}
-              onLifeline={(did) => { setSp({}); setPreset({ kind: 'lifeline', detectionId: did }); setTab('new') }} />
+              onLifeline={(did) => { if (!place) setPlace(placeFromAnalysis(a)); setSp({}); setPreset({ kind: 'lifeline', detectionId: did }); setTab('new') }} />
           ) : (
             <>
               <div role="tablist" className="mb-4 flex gap-5 border-b border-hair">
