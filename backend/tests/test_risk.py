@@ -2,9 +2,10 @@ import json
 
 import numpy as np
 import pytest
-from shapely.geometry import box
+from shapely.geometry import box, mapping
 
 from app.services import osm, risk
+from app.services.http import iter_features
 from app.services.raster import Grid
 
 BBOX = [73.6, 16.2, 73.8, 16.4]
@@ -109,3 +110,20 @@ def test_risk_reports_observed_flooding_from_my_detection(authed, sources, monke
     assert abs(by["Eastford"]["flooded_pct"] - 50) < 0.5 and by["Westvale"]["flooded_pct"] == 0
     assert any("flooded now" in d for d in by["Eastford"]["drivers"])
     assert res["flood_source"]["analysis_id"] == det["id"]
+
+
+def test_boundary_files_are_read_one_feature_at_a_time(tmp_path):
+    feats = [{"type": "Feature", "properties": {"shapeName": n, "shapeID": n}, "geometry": g} for n, g in [
+        ("KĀGAL", mapping(box(73.6, 16.2, 73.7, 16.4))), ("far away", mapping(box(10, 10, 11, 11))),
+        ("broken", None), ("Shirol ]},{", mapping(box(73.7, 16.2, 73.8, 16.4)))]]
+    path = tmp_path / "adm.geojson"
+    for indent in (None, 2):
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, indent=indent, ensure_ascii=False),
+                        encoding="utf-8")
+        for chunk in (1, 7, 1 << 20):  # features split across reads at every possible place
+            assert list(iter_features(path, chunk)) == json.loads(json.dumps(feats))
+    assert [u["name"] for u in osm._units_in(path, box(*BBOX), "IND", "ADM3")] == ["Kāgal", "Shirol ]},{"]
+    for bad in ("<html>busy</html>", '{"features": [{"type": "Fea'):
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            list(iter_features(path))

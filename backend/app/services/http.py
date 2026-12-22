@@ -1,7 +1,7 @@
 """Shared outbound HTTP: timeouts, retries, a polite User-Agent and an optional disk cache.
 
-Every external call in the backend goes through `request_json` so the retry and
-error-mapping policy lives in exactly one place.
+External calls go through `request_json`, or `download` for files too big to hold in memory, so the retry and
+error-mapping policy lives in one module.
 """
 
 from __future__ import annotations
@@ -9,7 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ from app.errors import AnalysisError
 log = logging.getLogger(__name__)
 
 USER_AGENT = "AMBROSIA-flood-intelligence/2.0 (+https://github.com/JayGuri/HackX)"
+_FEATURES = re.compile(r'"features"\s*:\s*\[')
 _client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), headers={"User-Agent": USER_AGENT},
                        follow_redirects=True)
 
@@ -94,6 +98,66 @@ def request_json(
         if attempt < retries:
             time.sleep(1.5 * 2 ** attempt)
     log.warning("upstream %s failed after %d attempts: %s", service, retries + 1, last)
+    raise UpstreamError(service, last)
+
+
+def iter_features(path: Path, chunk: int = 1 << 20) -> Iterator[dict[str, Any]]:
+    """Features of a GeoJSON FeatureCollection file, decoded one at a time.
+
+    A country's boundaries are ~38 MB of text but ~300 MB as Python lists, enough to kill a 512 MB server."""
+    decoder = json.JSONDecoder()
+    with path.open(encoding="utf-8") as fh:
+        buf = ""
+        while (m := _FEATURES.search(buf)) is None:
+            more = fh.read(chunk)
+            if not more:
+                raise ValueError("not a GeoJSON FeatureCollection")
+            buf += more
+        pos = m.end()
+        while True:
+            while pos < len(buf) and buf[pos] in " \t\r\n,":
+                pos += 1
+            if pos < len(buf) and buf[pos] == "]":
+                return
+            try:
+                feature, pos = decoder.raw_decode(buf, pos)
+            except ValueError:  # the buffer ends inside this feature: read on, doubling so big ones stay linear
+                more = fh.read(max(chunk, len(buf) - pos))
+                if not more:
+                    raise
+                buf, pos = buf[pos:] + more, 0
+                continue
+            yield feature
+
+
+def download(url: str, *, service: str, cache_dir: Path, retries: int = 1, timeout: float = 180) -> Path:
+    """Stream a public file into the disk cache and return its path, without holding it in memory."""
+    path = _cache_path(cache_dir, f"file {url}")
+    if path.exists():
+        return path
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    last = "no response"
+    for attempt in range(retries + 1):
+        if attempt:
+            time.sleep(1.5 * 2 ** attempt)
+        with tempfile.NamedTemporaryFile(dir=cache_dir, suffix=".part", delete=False) as tmp:
+            part = Path(tmp.name)
+            try:
+                with _client.stream("GET", url, timeout=timeout) as resp:
+                    status = resp.status_code
+                    if status < 400:
+                        for block in resp.iter_bytes(1 << 16):
+                            tmp.write(block)
+            except httpx.HTTPError as exc:
+                status, last = 0, type(exc).__name__
+        if 0 < status < 400:
+            part.replace(path)  # atomic: a half-written download is never mistaken for a cached one
+            return path
+        part.unlink(missing_ok=True)
+        if status:
+            last = f"HTTP {status}"
+        if 400 <= status < 500 and status != 429:
+            break
     raise UpstreamError(service, last)
 
 

@@ -15,6 +15,8 @@ RUN npm run build
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+# glibc keeps up to 8 heaps per core for threads and rarely gives them back; two keeps a 512 MB host inside its limit.
+ENV MALLOC_ARENA_MAX=2
 WORKDIR /app
 # The geospatial wheels bundle GDAL/GEOS/PROJ; rasterio's GDAL still links the system libexpat.
 RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape
 from shapely.ops import linemerge, polygonize, unary_union
 
 from app.config import get_settings
-from app.services.http import UpstreamError, request_json
+from app.services.http import UpstreamError, download, iter_features, request_json
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,28 @@ def _fits(units: list[dict[str, Any]], aoi, min_units: int) -> bool:
     return len(units) >= min_units and covered >= 0.5
 
 
+def _units_in(path: Path, aoi, iso3: str, adm: str) -> list[dict[str, Any]]:
+    """The units of one geoBoundaries file that cover a meaningful part of `aoi`, clipped to it."""
+    units = []
+    for i, f in enumerate(iter_features(path)):
+        try:
+            geom = shape(f["geometry"])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+        if geom.is_empty or not box(*geom.bounds).intersects(aoi):  # cheap test first: most units are elsewhere
+            continue
+        if not geom.is_valid:
+            geom = geom.buffer(0)
+        clipped = geom.intersection(aoi)
+        if clipped.is_empty or clipped.area < 0.002 * aoi.area:
+            continue
+        props = f.get("properties") or {}
+        name = props.get("shapeName") or f"{adm} {i}"
+        units.append({"id": f"gb-{iso3}-{adm}-{props.get('shapeID', i)}",
+                      "name": name.title() if name.isupper() else name, "geometry": clipped})
+    return units
+
+
 def geoboundaries_units(bbox: list[float], iso3: str, min_units: int = 3,
                         max_units: int = 40) -> tuple[str, str, list[dict[str, Any]]] | None:
     """Official-source boundaries from geoBoundaries (gbOpen), at the finest ADM level with at most max_units
@@ -91,25 +114,15 @@ def geoboundaries_units(bbox: list[float], iso3: str, min_units: int = 3,
         try:
             meta = request_json("GET", f"{GEOBOUNDARIES}/{iso3}/{adm}/", service="geoBoundaries", cache_dir=cache,
                                 retries=1, timeout=60)
-            gj = request_json("GET", meta["simplifiedGeometryGeoJSON"], service="geoBoundaries", cache_dir=cache,
-                              retries=1, timeout=180)
+            path = download(meta["simplifiedGeometryGeoJSON"], service="geoBoundaries", cache_dir=cache)
         except (UpstreamError, KeyError, ValueError):
             continue  # this level doesn't exist for the country
-        units = []
-        for i, f in enumerate(gj.get("features", [])):
-            try:
-                geom = shape(f["geometry"])
-            except (KeyError, ValueError, TypeError):
-                continue
-            if not geom.is_valid:
-                geom = geom.buffer(0)
-            clipped = geom.intersection(aoi)
-            if clipped.is_empty or clipped.area < 0.002 * aoi.area:
-                continue
-            props = f.get("properties", {})
-            name = props.get("shapeName") or f"{adm} {i}"
-            units.append({"id": f"gb-{iso3}-{adm}-{props.get('shapeID', i)}",
-                          "name": name.title() if name.isupper() else name, "geometry": clipped})
+        try:
+            units = _units_in(path, aoi, iso3, adm)
+        except ValueError:  # not GeoJSON (an error page, say): don't keep it in the cache
+            log.warning("geoBoundaries %s %s is unreadable", iso3, adm)
+            path.unlink(missing_ok=True)
+            continue
         if len(units) > max_units:
             break  # finer levels only get bigger
         if _fits(units, aoi, min_units):
