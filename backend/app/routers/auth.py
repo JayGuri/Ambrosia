@@ -101,11 +101,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     # A browser that has signed in to this account before skips the shared ceilings, so neither a flood against the
     # account nor a crowded (or misattributed) address can lock the owner out of their usual devices.
     # Known devices count failures in a bucket of their own that strangers can't fill.
-    known = trusted_device(request, user)
-    own = f"dev:{user.id}" if known else pair
+    device = trusted_device(request, user)
+    own = f"dev:{user.id}:{device}" if device else pair
     slots = [(login_limiter, own)]
-    if not known:
-        slots += [(ip_limiter, ip), (account_limiter, f"email:{email}")]
+    # Per-account ceiling across known devices, so holding several device cookies doesn't multiply guesses.
+    slots += [(account_limiter, f"known:{user.id}")] if device else [(ip_limiter, ip), (account_limiter, f"email:{email}")]
     # Reserve the attempt in every limiter before checking the password, so parallel requests can't overshoot.
     taken = []
     for lim, key in slots:
@@ -125,7 +125,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         lim.release(key)
     login_limiter.reset(own)
     issue_session(response, user)
-    remember_device(response, user)
+    remember_device(response, user, request)  # same device id on renewal
     return {"user": user_dict(db, user)}
 
 
@@ -164,6 +164,7 @@ def _revoke_and_reissue(db: Session, user: User, response: Response) -> None:
     user.token_version = (user.token_version or 0) + 1
     db.commit()
     issue_session(response, user)
+    remember_device(response, user)  # older device tokens carry the previous version and stop counting as known
 
 
 @router.post("/password")

@@ -287,3 +287,23 @@ def test_proxy_hops_landing_on_a_private_hop_is_logged(monkeypatch, caplog):
     with caplog.at_level("WARNING", logger="app.security"):
         assert client_ip(_req("10.0.0.5", "203.0.113.9, 10.1.2.3")) == "10.1.2.3"
     assert "Raise PROXY_HOPS" in caplog.text
+
+
+def test_device_trust_is_per_device_and_revoked_by_sign_out_everywhere(client):
+    import jwt as pyjwt
+
+    from app.security import _device_key
+
+    signup(client)
+    jar = lambda: next(c.value for c in client.cookies.jar if c.name == "ambrosia_device")  # noqa: E731
+    first = pyjwt.decode(jar(), _device_key(), algorithms=["HS256"])["jti"]
+    client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"})
+    assert pyjwt.decode(jar(), _device_key(), algorithms=["HS256"])["jti"] == first  # renewal keeps the id
+    stale = jar()
+    assert client.post("/api/auth/logout-all").status_code == 204
+    # The old device token no longer counts as known: a stranger-filled pair now blocks it like anyone else.
+    client.cookies.clear()
+    for _ in range(12):
+        client.post("/api/auth/login", json={"email": "ana@example.org", "password": "wrong-password"})
+    client.cookies.set("ambrosia_device", stale)
+    assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 429

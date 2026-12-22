@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import ipaddress
 import logging
+import secrets
 import threading
 import time
 from collections import defaultdict, deque
@@ -200,26 +201,37 @@ def _device_key() -> str:
     return hmac.new(get_settings().jwt_secret.encode(), b"ambrosia-device-v1", hashlib.sha256).hexdigest()
 
 
-def remember_device(response: Response, user: User) -> None:
-    """Signed marker that this browser has signed in to the account before; exempts it from the account-wide
-    failure ceiling so an attacker flooding bad passwords can't lock the owner out of their usual devices."""
+def _device_claims(request: Request | None, user: User | None) -> dict | None:
+    raw = request.cookies.get(DEVICE_COOKIE) if request is not None else None
+    if not raw or user is None:
+        return None
+    try:
+        claims = jwt.decode(raw, _device_key(), algorithms=[ALGO])
+    except jwt.PyJWTError:
+        return None
+    ok = (claims.get("typ") == "device" and claims.get("sub") == user.id and claims.get("jti")
+          and claims.get("tv", 0) == (user.token_version or 0))  # a password change or sign-out-everywhere revokes it
+    return claims if ok else None
+
+
+def remember_device(response: Response, user: User, request: Request | None = None) -> None:
+    """Signed marker that this browser has signed in to the account before. Known devices count failed sign-ins in
+    a bucket of their own, so an attacker flooding bad passwords can't lock the owner out of their usual devices.
+    Each device keeps its random id across renewals; the account's token_version is embedded so revocation applies."""
     s = get_settings()
     now = datetime.now(UTC)
-    token = jwt.encode({"typ": "device", "sub": user.id, "iat": now, "exp": now + timedelta(days=180)},
-                       _device_key(), ALGO)
+    current = _device_claims(request, user)
+    jti = current["jti"] if current else secrets.token_urlsafe(12)
+    token = jwt.encode({"typ": "device", "sub": user.id, "jti": jti, "tv": user.token_version or 0,
+                        "iat": now, "exp": now + timedelta(days=180)}, _device_key(), ALGO)
     response.set_cookie(DEVICE_COOKIE, token, max_age=180 * 86400, httponly=True, secure=s.secure_cookies,
                         samesite="lax", path="/api/auth")
 
 
-def trusted_device(request: Request, user: User | None) -> bool:
-    raw = request.cookies.get(DEVICE_COOKIE)
-    if not raw or user is None:
-        return False
-    try:
-        claims = jwt.decode(raw, _device_key(), algorithms=[ALGO])
-    except jwt.PyJWTError:
-        return False
-    return claims.get("typ") == "device" and claims.get("sub") == user.id
+def trusted_device(request: Request, user: User | None) -> str | None:
+    """This device's id if it has signed in to `user` before (and trust was not revoked since), else None."""
+    claims = _device_claims(request, user)
+    return claims["jti"] if claims else None
 
 
 # ── quotas ──
