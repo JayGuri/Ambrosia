@@ -20,7 +20,6 @@ from shapely.ops import transform, unary_union
 from sqlalchemy import select
 
 from app import jobs
-from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis, AnalysisFile
@@ -66,24 +65,31 @@ def flood_circle(lat: float, lon: float, radius_m: float) -> Any:
     return transform(back, Point(0, 0).buffer(radius_m, quad_segs=32))
 
 
+# osmnx's "drive" network filter (osmnx 2.2 _overpass._get_network_filter), so routing matches osmnx semantics.
+DRIVE_FILTER = ('["highway"]["area"!~"yes"]["access"!~"private"]["highway"!~"abandoned|bridleway|bus_guideway|'
+                'construction|corridor|cycleway|elevator|escalator|footway|no|path|pedestrian|planned|platform|proposed|'
+                'raceway|razed|rest_area|service|services|steps|track"]["motor_vehicle"!~"no"]["motorcar"!~"no"]'
+                '["service"!~"alley|driveway|emergency_access|parking|parking_aisle|private"]')
+EDGE_BUFFER_DEG = 0.005  # ~500 m beyond the place, as osmnx does, so roads leaving the box aren't cut into stubs
+
+
 def load_network(bbox: list[float]) -> nx.MultiDiGraph:
-    """Drivable OSM road network for bbox, trying each Overpass mirror (osmnx caches responses on disk)."""
-    ox.settings.use_cache = True
-    ox.settings.cache_folder = str(get_settings().http_cache / "osmnx")
-    ox.settings.requests_timeout = 180
-    ox.settings.log_console = False
-    last: Exception | None = None
-    for url in osm.MIRRORS:
-        ox.settings.overpass_url = url.removesuffix("/interpreter")
-        try:
-            return ox.graph_from_bbox(tuple(bbox), network_type="drive", simplify=True, retain_all=False)
-        except ValueError as exc:  # osmnx: no roads in this area
-            raise AnalysisError("no_roads", "OpenStreetMap has no drivable roads in this area.") from exc
-        except Exception as exc:  # noqa: BLE001 — network/mirror errors; try the next mirror
-            log.info("osmnx via %s failed: %s", url, exc)
-            last = exc
-    raise AnalysisError("upstream_unavailable", "The OpenStreetMap road network could not be downloaded. "
-                                                "Try again shortly.") from last
+    """Drivable OSM road network for bbox. Downloaded with our own Overpass client (mirror rotation, an overall time
+    budget, disk cache) rather than osmnx's, which retries 429/502/504 forever and could hang a job indefinitely."""
+    w, s, e, n = bbox
+    b = EDGE_BUFFER_DEG
+    query = f"[out:json][timeout:120];(way{DRIVE_FILTER}({s - b},{w - b},{n + b},{e + b});>;);out;"
+    try:
+        data = osm.overpass(query, timeout=120, budget=200)
+    except UpstreamError as exc:
+        raise AnalysisError("upstream_unavailable", "The OpenStreetMap road network could not be downloaded. "
+                                                    "Try again shortly.") from exc
+    if not any(el.get("type") == "way" for el in data.get("elements", [])):
+        raise AnalysisError("no_roads", "OpenStreetMap has no drivable roads in this area.")
+    # _create_graph is osmnx's own JSON-to-graph step (pinned osmnx==2.2.0); the rest is its public API.
+    G = ox.graph._create_graph([data], bidirectional=False)
+    G = ox.truncate.largest_component(G, strongly=False)
+    return ox.simplification.simplify_graph(G)
 
 
 def edge_line(G: nx.MultiDiGraph, u: int, v: int, data: dict) -> LineString:

@@ -114,3 +114,34 @@ def test_detection_flood_source_must_be_owned(client, grid_world):
         det_id = det.id
     a = client.post("/api/analyses", json=payload({"source": "detection", "analysis_id": det_id})).json()["analysis"]
     assert a["status"] == "failed" and a["error"]["code"] == "bad_flood_source"
+
+
+def _overpass_ways():
+    # Two-way residential street a-b-c plus a one-way spur c->d; ~111 m per 0.001 deg of latitude.
+    nodes = [{"type": "node", "id": i, "lat": 19.0 + 0.001 * k, "lon": 73.0} for k, i in enumerate((1, 2, 3, 4))]
+    ways = [{"type": "way", "id": 10, "nodes": [1, 2, 3], "tags": {"highway": "residential"}},
+            {"type": "way", "id": 11, "nodes": [3, 4], "tags": {"highway": "residential", "oneway": "yes"}}]
+    return {"elements": nodes + ways}
+
+
+def test_load_network_builds_graph_from_our_overpass_client(monkeypatch):
+    queries = []
+    monkeypatch.setattr(lifeline.osm, "overpass", lambda q, **kw: queries.append(q) or _overpass_ways())
+    G = lifeline.load_network([72.999, 18.999, 73.001, 19.004])
+    assert '"highway"' in queries[0] and "way" in queries[0]
+    assert G.has_edge(1, 3) and G.has_edge(3, 1) and G.has_edge(3, 4) and not G.has_edge(4, 3)
+    assert abs(G.edges[1, 3, 0]["length"] - 222) < 3 and G.graph["crs"] == "epsg:4326"
+
+
+def test_load_network_errors_instead_of_hanging(monkeypatch):
+    monkeypatch.setattr(lifeline.osm, "overpass", lambda q, **kw: {"elements": []})
+    with pytest.raises(lifeline.AnalysisError) as e:
+        lifeline.load_network([72.999, 18.999, 73.001, 19.004])
+    assert e.value.code == "no_roads"
+
+    def down(q, **kw):
+        raise lifeline.UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
+    monkeypatch.setattr(lifeline.osm, "overpass", down)
+    with pytest.raises(lifeline.AnalysisError) as e:
+        lifeline.load_network([72.999, 18.999, 73.001, 19.004])
+    assert e.value.code == "upstream_unavailable"
