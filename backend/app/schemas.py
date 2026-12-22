@@ -39,6 +39,11 @@ class BBoxPlace(BaseModel):
         return (s + n) / 2, (w + e) / 2
 
 
+class LatLon(BaseModel):
+    lat: float = Field(ge=-85, le=85)
+    lon: float = Field(ge=-180, le=180)
+
+
 class PointPlace(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     lat: float = Field(ge=-85, le=85)
@@ -112,7 +117,7 @@ FacilityType = Literal["hospital", "clinic", "school", "fire_station", "police",
 class LifelineParams(BaseModel):
     place: BBoxPlace
     flood: Annotated[FloodFromDetection | FloodCircle, Field(discriminator="source")]
-    hub: PointPlace | None = None
+    hub: LatLon | None = None
     facility_types: list[FacilityType] = Field(default_factory=lambda: ["hospital", "clinic"], min_length=1)
 
     @model_validator(mode="after")

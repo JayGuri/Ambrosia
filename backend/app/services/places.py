@@ -97,3 +97,16 @@ def country_iso3(lat: float, lon: float) -> str | None:
     if not isinstance(item, dict):
         return None
     return (item.get("extratags") or {}).get("ISO3166-1:alpha3")
+
+
+def amenities(bbox: list[float], amenity: str, limit: int = 50) -> list[dict[str, Any]]:
+    """Up to `limit` (Nominatim's maximum is 50) OSM objects with amenity=<amenity> inside bbox."""
+    w, s, e, n = bbox
+    items = _throttled_get("/search", {"amenity": amenity, "viewbox": f"{w},{n},{e},{s}", "bounded": 1,
+                                       "limit": limit, "format": "jsonv2", "namedetails": 1})
+    out = []
+    for it in items if isinstance(items, list) else []:
+        names = it.get("namedetails") or {}
+        out.append({"osm_id": f"{it['osm_type'][0]}{it['osm_id']}", "lat": float(it["lat"]), "lon": float(it["lon"]),
+                    "tags": {"name": names.get("name:en") or it.get("name") or names.get("name")}})
+    return out

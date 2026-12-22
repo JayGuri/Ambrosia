@@ -1,0 +1,105 @@
+"""Lifeline routing on a synthetic street grid: blocking roads must produce detours and cut-offs."""
+
+import json
+
+import networkx as nx
+import pytest
+from shapely.geometry import box
+
+from app.services import lifeline
+
+STEP = 0.001  # ~111 m
+
+
+def street_grid(n=7) -> nx.MultiDiGraph:
+    """n x n two-way street grid around (73.0, 19.0), node id = r * n + c, edges ~111 m."""
+    G = nx.MultiDiGraph(crs="EPSG:4326")
+    for r in range(n):
+        for c in range(n):
+            G.add_node(r * n + c, x=73.0 + c * STEP, y=19.0 + r * STEP)
+    for r in range(n):
+        for c in range(n):
+            for dr, dc in ((0, 1), (1, 0)):
+                if r + dr < n and c + dc < n:
+                    a, b = r * n + c, (r + dr) * n + c + dc
+                    G.add_edge(a, b, length=111.0)
+                    G.add_edge(b, a, length=111.0)
+    return G
+
+
+def test_classify():
+    assert lifeline.classify(1000, 1000) == ("accessible", 1.0)
+    assert lifeline.classify(1000, 1300) == ("limited", 1.3)
+    assert lifeline.classify(1000, None) == ("cut_off", None)
+    assert lifeline.classify(None, None) == ("cut_off", None)
+
+
+def test_flood_circle_radius():
+    c = lifeline.flood_circle(19.0, 73.0, 1000)
+    w, s, e, n = c.bounds
+    assert abs((n - s) * 111_320 / 2 - 1000) < 15
+
+
+@pytest.fixture
+def grid_world(monkeypatch):
+    G = street_grid()
+    monkeypatch.setattr(lifeline, "load_network", lambda bbox: G)
+    facs = [  # row 6 col 3 is straight north of the hub at row 0 col 3
+        {"osm_id": "n1", "lat": 19.0 + 6 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"name": "North Hospital"}},
+        {"osm_id": "n2", "lat": 19.0 + 1 * STEP, "lon": 73.0 + 6 * STEP, "tags": {"name": "East Clinic"}},
+        {"osm_id": "n3", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"name": "Island Hospital"}},
+    ]
+    monkeypatch.setattr(lifeline.osm, "points", lambda bbox, sel: facs if "hospital" in sel[0] else [])
+    return G
+
+
+def payload(flood):
+    return {"kind": "lifeline", "params": {"place": {"name": "Gridtown", "bbox": [72.998, 18.998, 73.008, 19.008]},
+            "hub": {"lat": 19.0, "lon": 73.003}, "facility_types": ["hospital"], "flood": flood}}
+
+
+def test_lifeline_end_to_end(authed, grid_world):
+    # Flood the middle rows 2-4 across columns 1-5: the straight road north is cut; the edges at columns 0/6 remain.
+    flood = {"source": "circle", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "radius_m": 240}
+    a = authed.post("/api/analyses", json=payload(flood)).json()["analysis"]
+    assert a["status"] == "succeeded", a.get("error")
+    res = {f["name"]: f for f in a["result"]["facilities"]}
+    assert res["Island Hospital"]["status"] == "cut_off" and res["Island Hospital"]["flooded"]
+    north = res["North Hospital"]
+    assert north["status"] == "limited" and north["detour_factor"] >= 1.2 and north["crisis_m"] > north["baseline_m"]
+    assert res["East Clinic"]["status"] == "accessible"
+    s = a["result"]["summary"]
+    assert (s["total"], s["accessible"], s["limited"], s["cut_off"]) == (3, 1, 1, 1) and s["roads_blocked_km"] > 0
+    gj = json.loads(authed.get(f"/api/analyses/{a['id']}/files/lifeline.geojson").content)
+    layers = {f["properties"]["layer"] for f in gj["features"]}
+    assert layers == {"flood", "blocked_road", "route_baseline", "route_crisis", "facility"}
+    fac = [f["properties"] for f in gj["features"] if f["properties"]["layer"] == "facility"]
+    assert all({"id", "name", "status"} <= set(p) for p in fac)
+
+
+def test_hub_inside_flood_fails(authed, grid_world):
+    flood = {"source": "circle", "lat": 19.0, "lon": 73.003, "radius_m": 300}
+    a = authed.post("/api/analyses", json=payload(flood)).json()["analysis"]
+    assert a["status"] == "failed" and a["error"]["code"] == "hub_flooded"
+
+
+def test_detection_flood_source_must_be_owned(client, grid_world):
+    from tests.conftest import signup
+    signup(client, "one@example.org")
+    from app.db import session_scope
+    from app.models import Analysis, AnalysisFile, User
+    with session_scope() as db:
+        other = User(email="other@example.org")
+        db.add(other)
+        db.flush()
+        det = Analysis(user_id=other.id, kind="detection", status="succeeded", title="x", place_name="x", lat=19.0, lon=73.0,
+                       bbox=[72.999, 18.999, 73.007, 19.007], params={})
+        db.add(det)
+        db.flush()
+        db.add(AnalysisFile(analysis_id=det.id, name="flood.geojson", content_type="application/geo+json", size=1,
+                            data=json.dumps({"type": "FeatureCollection", "features": [
+                                {"type": "Feature", "geometry": box(73.0, 19.002, 73.006, 19.004).__geo_interface__}]})
+                            .encode()))
+        det_id = det.id
+    a = client.post("/api/analyses", json=payload({"source": "detection", "analysis_id": det_id})).json()["analysis"]
+    assert a["status"] == "failed" and a["error"]["code"] == "bad_flood_source"

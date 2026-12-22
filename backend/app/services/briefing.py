@@ -62,3 +62,35 @@ def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str])
     return _b(head, bullets, caveats + [
         "Scores rank relative flood risk from terrain, water history, forecast rain, people and hospitals. "
         "They are not a probability of flooding."])
+
+
+def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str],
+             extra_caveats: list[str] | None = None) -> dict[str, Any]:
+    name = place.split(",")[0]
+    total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
+    kinds = " and ".join(t.replace("_", " ") + "s" for t in types[:2]) + (" and more" if len(types) > 2 else "")
+    if not cut and not lim:
+        head = f"All {total} {kinds} around {name} stay reachable by road from the hub."
+    else:
+        parts = ([f"{cut} of {total} {kinds} around {name} are cut off"] if cut else
+                 [f"No {kinds} around {name} are cut off"])
+        if lim:
+            parts.append(f"{lim} need a detour of at least 20%")
+        head = " and ".join(parts) + "."
+    bullets = [f"{summary['roads_blocked_km']:,.1f} km of road run through the flood area and are treated as closed."]
+    flooded = [f for f in facilities if f["flooded"]]
+    if flooded:
+        bullets.append(f"{len(flooded)} facilities stand inside the flood area: "
+                       + ", ".join(f["name"] for f in flooded[:4]) + ("…" if len(flooded) > 4 else "") + ".")
+    stranded = [f for f in facilities if f["status"] == "cut_off" and not f["flooded"]]
+    if stranded:
+        bullets.append(f"{len(stranded)} more are on dry ground but every road to them crosses water: "
+                       + ", ".join(f["name"] for f in stranded[:4]) + ("…" if len(stranded) > 4 else "") + ".")
+    worst = max((f for f in facilities if f["status"] == "limited"), key=lambda f: f["detour_factor"] or 0, default=None)
+    if worst:
+        bullets.append(f"Longest detour: {worst['name']}, {worst['crisis_m'] / 1000:.1f} km instead of "
+                       f"{worst['baseline_m'] / 1000:.1f} km ({worst['detour_factor']:.1f}×).")
+    return _b(head, bullets, [
+        "Any road that touches the flood area is treated as closed. Shallow water that vehicles can drive through "
+        "is not distinguished.",
+        "Facility locations and roads come from OpenStreetMap and may be incomplete.", *(extra_caveats or [])])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape
@@ -22,7 +23,9 @@ def overpass(query: str, timeout: float = 120) -> dict[str, Any]:
     """Run an Overpass QL query, trying each public mirror in turn. Responses are cached on disk."""
     cache = get_settings().http_cache / "overpass"
     last: Exception | None = None
-    for url in MIRRORS:
+    for attempt, url in enumerate(MIRRORS * 2):  # public mirrors 502 in bursts; a second pass usually succeeds
+        if attempt == len(MIRRORS):
+            time.sleep(4)
         try:
             out = request_json("POST", url, service="OpenStreetMap", data={"data": query}, cache_dir=cache,
                                retries=0, timeout=timeout)
