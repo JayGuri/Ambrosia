@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     static_dir: Path | None = None  # built SPA to serve (set in the Docker image)
     job_workers: int = 2
     memory_mb: int = 0  # 0 = detect; small hosts run heavy analyses more frugally
+    # Behind a proxy chain, the client is this many entries from the right of X-Forwarded-For (each proxy appends the
+    # address it saw; anything a client sends sits further left). 0 = use the socket peer, as uvicorn reports it.
+    proxy_hops: int = Field(0, ge=0, le=5)
 
     google_client_id: str = ""
     google_client_secret: str = ""

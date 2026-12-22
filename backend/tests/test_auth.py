@@ -231,3 +231,37 @@ def test_spa_is_served_with_a_content_security_policy(tmp_path, monkeypatch):
         assert "'unsafe-inline'" not in script_src  # injected <script> or on*= handlers never run
         assert "content-security-policy" in c.get("/assets/app.js").headers
         assert "content-security-policy" not in c.get("/api/health").headers  # /api/docs loads Swagger from a CDN
+
+
+def _req(peer: str, *xff: str):
+    from starlette.requests import Request
+    return Request({"type": "http", "client": (peer, 1234),
+                    "headers": [(b"x-forwarded-for", v.encode()) for v in xff]})
+
+
+def test_proxy_hops_pick_the_address_our_edge_saw(monkeypatch):
+    from app.config import get_settings
+    from app.security import client_ip
+    monkeypatch.setattr(get_settings(), "proxy_hops", 1)
+    assert client_ip(_req("10.0.0.5", "203.0.113.9")) == "203.0.113.9"
+    # A forged entry sits to the left of what the edge appended and is never chosen.
+    assert client_ip(_req("10.0.0.5", "1.2.3.4, 203.0.113.9")) == "203.0.113.9"
+    assert client_ip(_req("10.0.0.5", "1.2.3.4", "203.0.113.9")) == "203.0.113.9"  # header sent twice
+    monkeypatch.setattr(get_settings(), "proxy_hops", 2)
+    assert client_ip(_req("10.0.0.5", "1.2.3.4, 203.0.113.9, 162.158.1.1")) == "203.0.113.9"
+    # Shorter chain than configured: not via our proxies, so fall back to the socket peer.
+    assert client_ip(_req("198.51.100.7", "1.2.3.4")) == "198.51.100.7"
+    monkeypatch.setattr(get_settings(), "proxy_hops", 0)
+    assert client_ip(_req("198.51.100.7", "1.2.3.4")) == "198.51.100.7"  # default ignores the header
+
+
+def test_trusted_device_skips_a_saturated_ip_ceiling(client):
+    """If every visitor collapsed into one address bucket, owners on their usual devices must still get in."""
+    from app.security import ip_limiter
+
+    signup(client)
+    for _ in range(ip_limiter.limit):
+        ip_limiter.hit("testclient")
+    assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 200
+    client.cookies.clear()
+    assert client.post("/api/auth/login", json={"email": "ana@example.org", "password": "correct-horse-1"}).status_code == 429

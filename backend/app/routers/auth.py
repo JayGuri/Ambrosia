@@ -98,9 +98,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     email, ip = body.email.lower(), client_ip(request)
     pair = f"{email}|{ip}"
     user = db.scalar(select(User).where(User.email == email))
-    slots = [(ip_limiter, ip), (login_limiter, pair)]
+    # A browser that has signed in to this account before skips the shared ceilings, so neither a flood against the
+    # account nor a crowded (or misattributed) address can lock the owner out of their usual devices.
+    slots = [(login_limiter, pair)]
     if not trusted_device(request, user):
-        slots.append((account_limiter, f"email:{email}"))
+        slots += [(ip_limiter, ip), (account_limiter, f"email:{email}")]
     # Reserve the attempt in every limiter before checking the password, so parallel requests can't overshoot.
     taken = []
     for lim, key in slots:

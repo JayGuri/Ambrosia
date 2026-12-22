@@ -70,6 +70,8 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 2. In Render choose **New > Blueprint**, pick this repository, and fill in `DATABASE_URL` (the Neon string) and `FRONTEND_URL` (the `https://….onrender.com` address Render shows). `render.yaml` sets everything else; migrations run on start.
 3. Optional: SMTP settings for password-reset emails, Google sign-in keys.
 
+**Check the client address** after the first deploy, because login limits are kept per address: sign in with a wrong password a few times, once with the header `X-Forwarded-For: 1.2.3.4`, and from a second network (a phone off Wi-Fi). Each network should be limited on its own, and the forged header should change nothing. If all visitors share one limit, the edge adds more than one entry: raise `PROXY_HOPS`.
+
 **Any always-on VM** (e.g. Oracle Cloud Always Free; nothing sleeps, more CPU for detections): install Docker, point a domain at the VM, open ports 80 and 443, and run the command at the top of [`deploy/vm/compose.caddy.yml`](deploy/vm/compose.caddy.yml). Caddy handles HTTPS.
 
 ## Configuration
@@ -83,7 +85,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 | `JOB_WORKERS` | `2` | Concurrent analyses per process |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | — | Google sign-in (button hidden when unset) |
 | `RAZORPAY_KEY_ID` / `_SECRET` | — | Paid plans (pricing shows "not configured" when unset) |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Docker: reverse-proxy address, so login limits see real client IPs |
+| `PROXY_HOPS` | `0` | Behind proxies: the client is this many entries from the right of `X-Forwarded-For` (1 on Render and behind Caddy) |
 | `SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD`, `MAIL_FROM` | — | Password-reset emails (the link is hidden when unset) |
 | `VITE_CESIUM_TOKEN` (build) | — | Cesium ion imagery; without it the globe uses keyless CARTO tiles |
 

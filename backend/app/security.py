@@ -158,8 +158,17 @@ reset_mail_limiter = SlidingLimiter(3, 3600)
 
 
 def client_ip(request: Request) -> str:
-    """Client address; IPv6 collapses to its /64, since one subscriber typically owns a whole /64."""
+    """Client address; IPv6 collapses to its /64, since one subscriber typically owns a whole /64.
+
+    With PROXY_HOPS = n, the address is the n-th X-Forwarded-For entry from the right: the one the outermost of our
+    proxies saw. Entries a client forges are further left and never chosen. A shorter chain than expected means the
+    request did not come through those proxies, so the socket peer is used instead."""
     host = request.client.host if request.client else "unknown"
+    hops = get_settings().proxy_hops
+    if hops:
+        chain = [h.strip() for h in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if h.strip()]
+        if len(chain) >= hops:
+            host = chain[-hops]
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:

@@ -22,13 +22,12 @@ services:
       # 512 MB holds one detection at a time; further jobs wait in the queue.
       - key: JOB_WORKERS
         value: "1"
-      # Trust only Render's private-network hops. Uvicorn reads X-Forwarded-For from the right and takes the first
-      # address outside these ranges. Never use "*" (it takes the leftmost entry, which the client controls), and don't
-      # add Cloudflare's public ranges: anyone can send from them through a Worker and forge the header. Check after
-      # deploying: fail a login from two networks and with "X-Forwarded-For: 1.2.3.4". If every visitor lands in one
-      # lockout bucket (an edge address is rightmost), switch to a fixed, verified hop count from the right instead.
-      - key: FORWARDED_ALLOW_IPS
-        value: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+      # The client is the rightmost X-Forwarded-For entry: the address Render's edge appended. Entries a client forges
+      # sit further left and are never used. Verify after deploying (README, "Check the client address") and raise
+      # this if Render's edge adds more than one entry. Don't set FORWARDED_ALLOW_IPS: uvicorn would read the header
+      # from the left.
+      - key: PROXY_HOPS
+        value: "1"
       # Optional. Render passes environment variables to the Docker build as build args.
       - key: VITE_CESIUM_TOKEN
         sync: false
