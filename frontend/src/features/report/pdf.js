@@ -1,9 +1,9 @@
-import { analyses } from '../../api/endpoints'
 import { KIND_LABEL, when, fmt, signal, day } from '../../lib/format'
+import { runLines, sources } from './runInfo'
 
-async function imageData(id, name) {
+async function imageData(url) {
   try {
-    const blob = await (await fetch(analyses.fileUrl(id, name), { credentials: 'include' })).blob()
+    const blob = await (await fetch(url, { credentials: 'include' })).blob()
     return await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob) })
   } catch { return null }
 }
@@ -17,7 +17,7 @@ export function summaryLines(a) {
 }
 
 /** jsPDF is imported on demand so it never touches the main bundle. */
-export async function exportPdf(a) {
+export async function exportPdf(a, fileUrl) {
   const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'pt', format: 'a4' })
   const W = doc.internal.pageSize.getWidth(), M = 48
@@ -39,10 +39,12 @@ export async function exportPdf(a) {
   y += 8; para('Key figures', 12, 4, true)
   summaryLines(a).forEach((x) => para(x, 10, 1))
   if (a.kind === 'detection') {
-    const img = await imageData(a.id, a.result.panel_file)
+    const img = await imageData(fileUrl(a.result.panel_file))
     if (img) { y += 10; const h = (W - 2 * M) * 0.5; if (y + h > 800) { doc.addPage(); y = M } doc.addImage(img, 'PNG', M, y, W - 2 * M, h, undefined, 'FAST'); y += h + 10 }
   }
   if (b.caveats?.length) { y += 8; para('Caveats', 12, 4, true); b.caveats.forEach((x) => para(`- ${x}`, 9, 2)) }
-  para('Decision support only; not an official warning. Data: Copernicus Sentinel-1, GloFAS, ERA5, OpenStreetMap, GDACS.', 8, 0)
+  y += 8; para('How this was run', 12, 4, true); runLines(a).forEach(([k, v]) => para(`${k}: ${v}`, 9, 1))
+  y += 8; para('Data sources', 12, 4, true); sources(a).forEach((x) => para(x, 8, 1))
+  y += 6; para('Decision support only; not an official warning.', 8, 0)
   doc.save(`ambrosia-${a.kind}-${a.id.slice(0, 8)}.pdf`)
 }

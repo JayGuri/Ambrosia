@@ -8,6 +8,7 @@ import Briefing from '../../components/Briefing'
 import { KIND_LABEL, day, fmt, signal, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
 import { toast } from '../../app/toast'
+import { csvRows, geojsonFile, runLines, sources, toCsv } from './runInfo'
 import { JobProgress } from '../workspace/ResultPanel'
 
 const AX = { stroke: '#76829400', tick: { fill: '#a0aab8', fontSize: 11 }, tickLine: false, axisLine: { stroke: '#ffffff22' } }
@@ -28,12 +29,12 @@ const Table = ({ head, rows, caption }) => (
   </div>
 )
 
-function Detection({ a }) {
+function Detection({ a, fileUrl }) {
   const r = a.result
   return (
     <>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Newly flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Share of land seen" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Land analysed" value={fmt(r.stats.land_km2 ?? r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Permanent water" value={fmt(r.stats.permanent_water_km2)} unit="km²" /><Stat label="Resolution" value={r.stats.resolution_m} unit="m" /><Stat label="Scenes before" value={r.stats.scenes_pre} /><Stat label="Scenes after" value={r.stats.scenes_post} /><Stat label="Threshold" value={fmt(r.stats.threshold_db, 2)} unit="dB" /><Stat label="Radar drop (not depth)" value={`${fmt(r.depth_proxy.mean_db_drop)} dB`} /></div>
-      <div><p className="label mb-2">Before · after · change · flood</p><img src={analyses.fileUrl(a.id, r.panel_file)} alt="Four-panel comparison of radar before, after, change and detected flood" className="w-full border border-hair" /></div>
+      <div><p className="label mb-2">Before · after · change · flood</p><img src={fileUrl(r.panel_file)} alt="Four-panel comparison of radar before, after, change and detected flood" className="w-full border border-hair" /></div>
       <div className="border border-hair p-4"><p className="label">Confidence: {r.confidence.level}</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-mute">{r.confidence.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
         {r.comparison && <p className="mt-3 text-sm">Compared with your earlier detection: {fmt(r.comparison.previous_flood_km2)} km² then, {r.comparison.change_pct > 0 ? '+' : ''}{fmt(r.comparison.change_pct)}% now.</p>}</div>
       {r.patches.length > 0 && <>
@@ -88,6 +89,54 @@ function Lifeline({ a }) {
 }
 const BODY = { detection: Detection, forecast: Forecast, risk: Risk, lifeline: Lifeline }
 
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }))
+  const el = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** The result, how it was run, its data sources and downloads. Shared by the owner's report and public links. */
+export function ReportBody({ a, fileUrl }) {
+  const Body = BODY[a.kind]
+  const gj = geojsonFile(a)
+  const base = `ambrosia-${a.kind}-${a.id.slice(0, 8)}`
+  return (
+    <>
+      <Briefing b={a.result.briefing} />
+      <Body a={a} fileUrl={fileUrl} />
+      <section aria-labelledby="how" className="border border-hair p-4">
+        <h2 id="how" className="label">How this was run</h2>
+        <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+          {runLines(a).map(([k, v]) => <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        <h3 className="label mt-5">Data sources</h3>
+        <ul className="mt-2 space-y-1 text-xs text-mute">{sources(a).map((s) => <li key={s}>{s}</li>)}</ul>
+        <p className="mt-3 text-xs text-faint">Decision support, not an official warning. <Link to="/methodology" className="underline hover:text-ivory">How the analyses work</Link>.</p>
+      </section>
+      <section aria-labelledby="dl" className="flex flex-wrap items-center gap-2">
+        <h2 id="dl" className="label mr-2">Download</h2>
+        {gj && <Button as="a" variant="ghost" href={fileUrl(gj)} download={`${base}.geojson`}>Map data (GeoJSON)</Button>}
+        <Button variant="ghost" onClick={() => download(`${base}.csv`, toCsv(csvRows(a)), 'text/csv;charset=utf-8')}>Table (CSV)</Button>
+      </section>
+    </>
+  )
+}
+
+function Share({ a, onChange }) {
+  const [busy, setBusy] = useState(false)
+  const url = a.share_token ? `${window.location.origin}/s/${a.share_token}` : null
+  const run = async (fn, msg) => { setBusy(true); try { await fn(); onChange(); toast(msg, 'success') } catch (e) { toast(e.message, 'error') } finally { setBusy(false) } }
+  if (!url) return <Button variant="ghost" loading={busy} onClick={() => run(() => analyses.share(a.id), 'Share link created')}>Share link</Button>
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 border border-hair p-3 text-sm">
+      <span className="label">Anyone with this link can view this report</span>
+      <input readOnly value={url} aria-label="Share link" onFocus={(e) => e.target.select()} className="min-h-[36px] min-w-0 flex-1 rounded-sm border border-hair bg-ink-3 px-2 font-mono text-xs" />
+      <Button variant="ghost" className="min-h-[36px]" onClick={() => navigator.clipboard.writeText(url).then(() => toast('Link copied', 'success'), () => toast('Copy failed: select the link and copy it.', 'error'))}>Copy</Button>
+      <Button variant="quiet" className="min-h-[36px]" loading={busy} onClick={() => run(() => analyses.unshare(a.id), 'Link turned off')}>Turn off link</Button>
+    </div>
+  )
+}
+
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1)
 
 export default function Report() {
@@ -109,9 +158,8 @@ export default function Report() {
   }
   async function pdf() {
     setBusy('pdf')
-    try { const { exportPdf } = await import('./pdf'); await exportPdf(a); toast('PDF saved', 'success') } catch { toast('Could not create the PDF. Try again.', 'error') } finally { setBusy('') }
+    try { const { exportPdf } = await import('./pdf'); await exportPdf(a, (n) => analyses.fileUrl(a.id, n)); toast('PDF saved', 'success') } catch { toast('Could not create the PDF. Try again.', 'error') } finally { setBusy('') }
   }
-  const Body = a && BODY[a.kind]
   return (
     <div className="scroll-y h-full">
       <article className="mx-auto max-w-4xl space-y-8 px-5 py-10">
@@ -128,6 +176,7 @@ export default function Report() {
                 <Button as={Link} to={`/app?a=${a.id}`} variant="ghost">View on globe</Button>
                 <Button variant="danger" onClick={() => setConfirm(true)}>Delete</Button>
               </div>
+              {a.status === 'succeeded' && <Share a={a} onChange={q.reload} />}
             </header>
             {confirm && (
               <div role="alertdialog" aria-labelledby="dlg" className="border border-sev-severe/40 bg-sev-severe/5 p-4">
@@ -136,10 +185,7 @@ export default function Report() {
               </div>
             )}
             {a.status !== 'succeeded' ? <JobProgress a={a} onRetry={() => nav('/app')} /> : (
-              <>
-                <Briefing b={a.result.briefing} />
-                <Body a={a} />
-              </>
+              <ReportBody a={a} fileUrl={(n) => analyses.fileUrl(a.id, n)} />
             )}
           </>
         )}

@@ -326,3 +326,20 @@ def test_shared_view_drops_links_to_other_analyses(authed, monkeypatch):
     assert a.result["comparison"]  # the stored analysis is untouched
     assert redact("/api/shared/abcDEF123_-xyz/files/flood.geojson") == "/api/shared/***/files/flood.geojson"
     assert redact("/api/analyses/1") == "/api/analyses/1"
+
+
+def test_db_errors_do_not_log_share_tokens(client, monkeypatch, caplog):
+    from sqlalchemy import exc
+
+    from app.db import engine
+    assert engine.hide_parameters  # bound values (tokens, emails) never appear in SQL error messages
+    token = "tok_" + "s" * 30
+
+    def broken(*a, **k):
+        raise exc.OperationalError("SELECT ... WHERE share_token = ?", (token,), Exception("db down"), hide_parameters=True)
+    from sqlalchemy.orm import Session
+    monkeypatch.setattr(Session, "scalar", broken)
+    with pytest.raises(Exception):  # noqa: B017 — the test client re-raises server errors
+        client.get(f"/api/shared/{token}")
+    server = [r for r in caplog.records if not r.name.startswith("httpx")]  # httpx is the test client itself
+    assert server and not any(token in r.getMessage() or token in str(r.exc_info) for r in server)

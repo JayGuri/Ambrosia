@@ -7,6 +7,11 @@ const seg = (id) => {
   if (!UUID.test(id)) throw new ApiError({ status: 404, code: 'not_found', message: 'We could not find that.' })
   return encodeURIComponent(id)
 }
+const TOKEN = /^[A-Za-z0-9_-]{20,43}$/ // share tokens (token_urlsafe), not UUIDs
+const tokSeg = (t) => {
+  if (!TOKEN.test(t)) throw new ApiError({ status: 404, code: 'not_found', message: 'This link is not valid.' })
+  return t
+}
 const fileSeg = (n) => {
   if (!FILE.test(n) || n.includes('..')) throw new ApiError({ status: 404, code: 'not_found', message: 'We could not find that file.' })
   return encodeURIComponent(n)
@@ -29,8 +34,14 @@ export const analyses = {
   get: (id, signal) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { signal })),
   cancel: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}/cancel`, { method: 'POST' })),
   remove: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}`, { method: 'DELETE' })),
+  share: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}/share`, { method: 'POST' })),
+  unshare: (id) => Promise.resolve().then(() => api(`/analyses/${seg(id)}/share`, { method: 'DELETE' })),
   fileUrl: (id, name) => `/api/analyses/${seg(id)}/files/${fileSeg(name)}`,
   json: async (id, name) => (await api(`/analyses/${seg(id)}/files/${fileSeg(name)}`, { raw: true })).json(),
+}
+export const shared = {
+  get: (token) => Promise.resolve().then(() => api(`/shared/${tokSeg(token)}`, { skip401: true })),
+  fileUrl: (token, name) => `/api/shared/${tokSeg(token)}/files/${fileSeg(name)}`,
 }
 export const forecast = { model: () => api('/forecast/model') }
 export const billing = {

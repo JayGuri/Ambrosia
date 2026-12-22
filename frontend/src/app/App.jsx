@@ -10,6 +10,7 @@ import { Login, Signup } from '../features/auth/AuthPages'
 const Workspace = lazy(() => import('../features/workspace/Workspace'))
 const Archive = lazy(() => import('../features/archive/Archive'))
 const Report = lazy(() => import('../features/report/Report'))
+const SharedReport = lazy(() => import('../features/report/SharedReport'))
 const Account = lazy(() => import('../features/account/Account'))
 const Methodology = lazy(() => import('../features/methodology/Methodology'))
 
@@ -41,6 +42,7 @@ export function AppRoutes() {
       <Route path="/methodology" element={<Suspense fallback={<Fallback />}><Methodology /></Suspense>} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route path="/s/:token" element={<Suspense fallback={<Fallback />}><SharedReport /></Suspense>} />
       <Route path="/app" element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<Workspace />} />
