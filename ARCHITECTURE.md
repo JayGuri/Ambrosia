@@ -46,7 +46,7 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | Meta HRSL global VRT (AWS open data) | Population, summed onto the analysis grid | `/vsicurl/` VRT, 1 arcsec |
 | geoBoundaries gbOpen | Admin units for risk (finest ADM1–3 level with ≤ 40 units) | REST, simplified GeoJSON |
 | Open-Meteo archive (ERA5) | Training features, climatology | REST |
-| Open-Meteo forecast | Next 7–16 days precipitation, soil moisture | REST |
+| Open-Meteo forecast | Next 7–16 days precipitation, soil moisture. Fetched by the visitor's browser (`frontend/src/lib/weather.js`), because hosts on shared IPs exhaust the free quota; the server checks ranges and falls back to its own request | REST |
 | Open-Meteo Flood API (GloFAS) | River discharge forecast + reanalysis | REST |
 | GDACS events API | Flood ground truth for training | REST |
 | Nominatim / Overpass (OSM) | Geocoding (Accept-Language forwarded), fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |

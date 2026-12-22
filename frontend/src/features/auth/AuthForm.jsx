@@ -52,7 +52,7 @@ export default function AuthForm({ mode }) {
       <aside className="relative hidden overflow-hidden border-r border-hair lg:block" aria-hidden>
         <img src="/poster.jpg" alt="" className="absolute inset-0 h-full w-full object-cover opacity-60" />
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-ink/70" />
-        <p className="display absolute bottom-14 left-12 max-w-md text-4xl leading-tight">See the water before it reaches the people.</p>
+        <p className="display absolute bottom-14 left-12 max-w-md text-4xl leading-tight">See where the water is, and who it cuts off.</p>
       </aside>
       <section className="flex flex-col justify-center px-6 py-12 sm:px-14">
         <Logo className="mb-12" />

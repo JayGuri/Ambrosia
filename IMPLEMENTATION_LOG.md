@@ -97,8 +97,14 @@ Findings in `reviews/round-2.md`. All 15 addressed except R2-11 (the phone sheet
 | OSMnx downloads roads | Our Overpass client downloads, OSMnx builds | OSMnx's unbounded retries |
 | Optional LLM briefing rewrite | Not built | No key to verify it; deterministic briefings are traceable |
 
+## Live site and design pass (22 December 2026)
+
+- Hosted on Render + Neon, Singapore. Weather is fetched by the visitor's browser; shared reports say so, because the server cannot prove those values are true.
+- Landing page shows four real results. Methodology has a contents list and a level table that fits phones.
+- Fixed: archive rows ran off the screen on phones, with the delete button over the text. Report and result headings no longer repeat the analysis name.
+- README rewritten around real results.
+
 ## Open
 
-- CI has not run: it needs a push, which waits for the owner.
 - Legacy directories (`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json`) are kept until the owner approves removal. The Mongo → SQL user migration is not built.
 - A live E2E journey spec.

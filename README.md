@@ -1,28 +1,102 @@
-# AMBROSIA — flood intelligence on a globe
+<div align="center">
 
-**Live: [ambrosia-y67n.onrender.com](https://ambrosia-y67n.onrender.com)** (free hosting: the first visit after a quiet spell takes about a minute)
+<img src="frontend/public/logo.png" width="72" alt="">
 
-Pick a place anywhere on Earth and answer four questions from public satellite, weather and map data:
+# AMBROSIA
 
-| Analysis | Question | How |
-|---|---|---|
-| **Flood detection** | Where is the water now? | Sentinel-1 radar composites before vs. after, change in dB, Otsu threshold (bimodality-gated), permanent-water and slope masks. Area, depth class, confidence, flood polygons. |
-| **7-day forecast** | Is a flood coming? | Gradient-boosted classifier trained on real GDACS flood events against matched non-flood days, calibrated (isotonic), served on ECMWF IFS forecasts, soil moisture and GloFAS river discharge. |
-| **District risk** | Which districts are most exposed? | Transparent index per admin unit (geoBoundaries → OSM → grid): low-lying land, flood recurrence since 1984, 72 h forecast rain; population and built-up share; residents on low land and hospital scarcity. Plus "flooded now" from your own detection. |
-| **Lifeline access** | Which hospitals and schools are cut off? | OSM drive network; roads intersecting the flood are closed; shortest paths from a hub before and during the flood classify each facility as accessible, limited (≥ 20 % detour) or cut off. |
+**Flood intelligence for anywhere on Earth, from public satellite, weather and map data.**
 
-Every number is computed at run time from the sources below. Nothing is simulated: when a provider fails you get the failure and a retry, never invented data. Results come with a plain-language briefing whose every figure is traceable to the computation, plus caveats.
+See where the water is, which days ahead look like past floods, which districts are most exposed, and who gets cut off.
 
-> Decision support, not an official warning service. Always follow local authorities.
+### [Open the live app](https://ambrosia-y67n.onrender.com)
 
-## Verified results
+[![CI](https://github.com/JayGuri/LastStrawHackX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JayGuri/LastStrawHackX/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB)
+![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
+![React 18](https://img.shields.io/badge/UI-React_18-61DAFB)
+![CesiumJS](https://img.shields.io/badge/globe-CesiumJS-6CADDF)
+![Postgres](https://img.shields.io/badge/database-Postgres-4169E1)
 
-Run against live data during development (details in [TESTING_REPORT.md](TESTING_REPORT.md)):
+[What it does](#four-questions-four-analyses) · [Accuracy](#how-good-is-it) · [How it works](#how-it-works) · [Run it](#quick-start) · [Deploy it free](#deploy-for-free) · [Limitations](#limitations)
 
-- **Detection, Larkana District (Sindh), 2022 monsoon floods:** 1,121.6 km² newly flooded (23.1 % of observed land), severe, high confidence, Otsu split at −3.17 dB. On a smaller Larkana box, 2022 gives 369 km² while the dry 2021 season gives 0.07 km² (none).
-- **Risk, Kolhapur District (Maharashtra), clipped to the district outline:** Shirol ranks first, the taluka worst hit in the 2019 floods. Risk on Larkana District also reports how much of each taluka was flooded in the user's own 2022 detection.
-- **Forecast model, 1,400 GDACS events, held-out events:** ROC-AUC 0.733, PR-AUC 0.517 (3-day rain alone: 0.706 / 0.462). A modest gain over the obvious rule, stated as such.
-- **Lifeline, Vashi (Navi Mumbai), 1.1 km flood circle:** 25 of 48 hospitals and schools cut off, 3 need detours; the route start moves to the nearest dry road.
+<img src="docs/images/workspace.webp" alt="The Ambrosia workspace: flooded land around Larkana, Pakistan, outlined in blue on the globe, with figures and a written briefing beside it" width="100%">
+
+</div>
+
+> The live app runs on free hosting. After a quiet spell the first visit takes about a minute, and a detection takes a few minutes.
+
+## Four questions, four analyses
+
+Every picture below is an unedited result.
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="frontend/public/results/detection.webp" alt="Flooded land around Larkana outlined on a street map"><br>
+<b>Where is the water now?</b><br>
+<b>Flood detection</b> compares Sentinel-1 radar from two date windows and outlines land that turned to open water. Radar works through cloud and at night.<br><sub>Larkana, Pakistan, 2022</sub></td>
+<td width="50%" valign="top"><img src="frontend/public/results/lifeline.webp" alt="Closed roads, detours and cut-off hospitals in Vashi"><br>
+<b>Who gets cut off?</b><br>
+<b>Lifeline access</b> closes every flooded road, then finds the way to each hospital and school again.<br><sub>Vashi, India: a what-if flood cuts off 25 of 48</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="frontend/public/results/risk.webp" alt="Kolhapur sub-districts shaded by risk"><br>
+<b>Who is most exposed?</b><br>
+<b>District risk</b> ranks each area by terrain, flood history since 1984, forecast rain, people and hospitals, with the reasons in plain words.<br><sub>Kolhapur, India: Shirol, badly hit in 2019, ranks first</sub></td>
+<td width="50%" valign="top"><img src="frontend/public/results/forecast.webp" alt="Seven-day flood signal and rain for Makassar"><br>
+<b>Is a flood coming?</b><br>
+<b>7-day forecast</b> scores each day from 0 to 100 on how closely it matches the start of past floods.<br><sub>Makassar, Indonesia: signal of 75 on 23 December 2026</sub></td>
+</tr>
+</table>
+
+Each analysis comes with a written briefing, its caveats, a map, a PDF, GeoJSON and CSV downloads, and a link you can share or switch off.
+
+**Nothing is simulated.** When a data provider fails, you see the failure and can retry. You never get made-up numbers.
+
+> [!IMPORTANT]
+> Ambrosia is decision support, not an official warning service. Always follow local authorities.
+
+## How good is it?
+
+| Check | Result |
+|---|---|
+| **Detection**, Larkana District, 2022 floods | 1,122 km² newly flooded, 23.1 % of the land seen |
+| **Detection**, same small area in a dry year | 0.07 km² in 2021, against 369 km² in 2022 |
+| **Risk**, Kolhapur, clipped to the district outline | Shirol ranks first, among the worst hit in the 2019 floods |
+| **Forecast**, 1,400 real flood events, tested on events it had not seen | ROC-AUC **0.733**, against 0.706 for 3-day rain alone |
+
+The forecast's gain over simply watching the rain is modest, and we say so in the app. Its score is a signal, not the chance of a flood. Detection has been compared across wet and dry years, not yet against an independent flood map. Details: [TESTING_REPORT.md](TESTING_REPORT.md) and the [model card](backend/ml/MODEL_CARD.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI["React app<br>Cesium globe, reports, PDF"]
+  end
+  subgraph Server["One container"]
+    API["FastAPI<br>accounts, limits, validation"] --> Q["Job runner<br>queue, progress, recovery"]
+    Q --> D["Detection"] & F["Forecast"] & R["District risk"] & L["Lifeline"]
+  end
+  UI <--> API
+  API <--> DB[("Postgres<br>results and files")]
+  Q <--> DB
+  UI -. weather .-> OM["Open-Meteo<br>ECMWF, GloFAS"]
+  D --> PC["Planetary Computer<br>Sentinel-1, DEM, water history"]
+  R --> PC
+  R --> GB["geoBoundaries, population"]
+  L --> OSM["OpenStreetMap<br>roads, facilities"]
+```
+
+| Analysis | Method |
+|---|---|
+| Detection | Median radar composites before and after; change in dB; automatic Otsu threshold when the data splits cleanly, a fixed one otherwise; permanent water and steep slopes removed |
+| Forecast | Gradient-boosted trees on rain, soil moisture and river flow; calibrated; cross-validated by flood event |
+| Risk | Open formula: hazard, exposure and vulnerability per sub-district. The weights are shown in every report |
+| Lifeline | Shortest paths on the road network before and during the flood; a facility is "limited" from a 20 % detour |
+
+**Built to run on very little.** All four analyses finish on a server with 512 MB of memory and a tenth of a CPU: satellite scenes are read at the detail needed, and country-sized boundary files are read one district at a time. The visitor's browser fetches the weather, so visitors don't share one free allowance; the server checks the values are possible, and the report says where they came from.
+
+**Built for real users.** Password sign-in with limits on repeated attempts, sign out everywhere, data export and account deletion. Keyboard and screen-reader support, reduced motion, and a layout made for phones.
 
 ## Quick start
 
@@ -95,21 +169,23 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 83 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 138 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
-cd frontend && npm run lint && npm test && npm run build
+cd frontend && npm run lint && npm test && npm run build   # 37 tests
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above, then builds the Docker image and smoke-tests it.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above except the live test, then builds the Docker image and smoke-tests it.
 
-## How it fits together
-
-One FastAPI process serves the API and the SPA; analyses run in a DB-backed job runner (plan-priority queue, soft 15-minute cap, restart recovery); results and their PNG/GeoJSON files live in one database. The React SPA draws everything on a Cesium globe. Details, decisions and the full API contract: [ARCHITECTURE.md](ARCHITECTURE.md).
+## Project layout
 
 ```
-backend/   FastAPI app (routers, services: sar/, forecast/, risk, lifeline, osm, places, raster), ml/, tests/, alembic/
-frontend/  React 18 + Vite SPA: workspace globe, archive, reports with PDF export, account, methodology
+backend/     FastAPI app, analyses, database migrations, forecast model and its training code, tests
+frontend/    React + Vite app: globe workspace, archive, reports, account, methodology
+deploy/      Docker Compose + Caddy for your own server
+render.yaml  Free Render deployment
 ```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the design decisions and the full API contract.
 
 ## Data sources
 
@@ -118,7 +194,7 @@ frontend/  React 18 + Vite SPA: workspace globe, archive, reports with PDF expor
 | Copernicus Sentinel-1 RTC, via Microsoft Planetary Computer | Flood detection |
 | Copernicus DEM, ESA WorldCover, JRC Global Surface Water (Planetary Computer) | Masks, low-lying land, built-up share, flood recurrence |
 | Meta High Resolution Settlement Layer | Population |
-| ECMWF IFS, ERA5 and GloFAS, via Open-Meteo | Forecast features, training history, river discharge |
+| ECMWF IFS, ERA5 and GloFAS, via Open-Meteo (free tier: non-commercial use) | Forecast features, training history, river discharge |
 | GDACS | Flood events used as training labels |
 | geoBoundaries | Administrative units |
 | OpenStreetMap (Nominatim, Overpass) | Places, outlines, roads, facilities |
@@ -135,3 +211,5 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 ## Repository notes
 
 `api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/` and `vercel.json` are the original hackathon services, kept for reference. Their functionality has been rebuilt in `backend/`; they are not used by the app or the image.
+
+No licence has been chosen yet, so the usual copyright rules apply. Ask the owner before reusing the code.

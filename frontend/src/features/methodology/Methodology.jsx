@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { forecast } from '../../api/endpoints'
 import { useQuery } from '../../lib/useQuery'
@@ -12,6 +12,26 @@ const Sec = ({ id, title, children }) => (
   </section>
 )
 
+const CONTENTS = [['data', 'Data sources'], ['reading', 'How to read these numbers'], ['detection', 'Flood detection'], ['forecast', 'Flood forecast'], ['risk', 'District risk'], ['lifeline', 'Lifeline access'], ['limitations', 'Limitations']]
+
+/** Beside the text on wide screens, following the reader; a wrapped row of links above it on phones. */
+function Contents() {
+  const [here, setHere] = useState('data')
+  useEffect(() => {
+    if (!('IntersectionObserver' in window)) return
+    const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && setHere(e.target.id)), { rootMargin: '-15% 0px -75% 0px' })
+    CONTENTS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el) })
+    return () => io.disconnect()
+  }, [])
+  return (
+    <nav aria-label="On this page" className="mb-10 mt-8 lg:sticky lg:top-12 lg:order-2 lg:mb-0 lg:mt-12 lg:self-start">
+      <ul className="flex flex-wrap gap-x-5 lg:block">
+        {CONTENTS.map(([id, t]) => <li key={id}><a href={`#${id}`} aria-current={here === id ? 'location' : undefined} className={`block py-2 text-sm hover:text-ivory ${here === id ? 'text-mute lg:text-gold' : 'text-mute'}`}>{t}</a></li>)}
+      </ul>
+    </nav>
+  )
+}
+
 export default function Methodology() {
   const m = useQuery(() => forecast.model(), [])
   useEffect(() => {
@@ -24,9 +44,12 @@ export default function Methodology() {
   return (
     <div>
       <header className="flex items-center justify-between px-6 py-5 sm:px-12"><Logo /><Link to="/app" className="text-sm text-gold hover:underline">Open workspace</Link></header>
-      <main id="main" className="mx-auto max-w-4xl px-6 pb-24">
+      <main id="main" className="mx-auto max-w-5xl px-6 pb-24">
         <h1 className="display pt-10 text-5xl sm:text-6xl">Methodology</h1>
         <p className="mt-5 max-w-2xl text-lg text-mute">What each analysis computes, which data it uses, how well the forecast model performs, and where it can be wrong.</p>
+        <div className="lg:mt-12 lg:grid lg:grid-cols-[minmax(0,1fr)_210px] lg:gap-16">
+        <Contents />
+        <div className="min-w-0">
 
         <Sec id="data" title="Data sources">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">
@@ -40,7 +63,8 @@ export default function Methodology() {
         <Sec id="reading" title="How to read these numbers">
           <p>Every result carries one of five levels: none, low, moderate, high or severe. The level is set differently for each analysis, so read it with the number next to it.</p>
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[520px] text-left text-sm">
+            {/* Phones: each row becomes a small block, so nothing is hidden behind a sideways scroll. */}
+            <table className="w-full text-left text-sm max-sm:[&_td]:block max-sm:[&_td]:py-1 max-sm:[&_thead]:hidden max-sm:[&_tr]:block max-sm:[&_tr]:py-3">
               <thead className="text-mute"><tr><th className="py-2 pr-4 font-normal">Analysis</th><th className="pr-4 font-normal">The number</th><th className="font-normal">Levels</th></tr></thead>
               <tbody className="align-top">
                 <tr className="border-t border-hair"><td className="py-2 pr-4 text-ivory">Flood detection</td><td className="pr-4">Share of the observed land that is newly under water</td><td>none below 0.5 km² or 0.2%; low under 2%; moderate under 8%; high under 20%; severe from 20%</td></tr>
@@ -56,11 +80,11 @@ export default function Methodology() {
             <li>Confidence tells you how much of the area the radar saw and how cleanly water separated from dry land. Low confidence is a reason to check the map before acting on the number.</li>
           </ul>
         </Sec>
-        <Sec title="Flood detection">
+        <Sec id="detection" title="Flood detection">
           <p>We build median radar composites for a reference period (normal conditions) and the period to check, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. When the change separates cleanly into two groups, the threshold is chosen automatically (Otsu, kept between −6 and −1.5 dB); otherwise a fixed −3 dB is used, and a pixel counts as flooded only if it is also below an absolute water level.</p>
           <p>Permanent water, steep slopes and tiny speckle patches are removed. Areas are measured geodesically. Confidence combines scene coverage with how cleanly the change separates from noise.</p>
         </Sec>
-        <Sec title="Flood forecast">
+        <Sec id="forecast" title="Flood forecast">
           <p>A gradient-boosted classifier scores each of the next seven days from forecast rainfall totals, soil moisture, river discharge and location. It is trained on the onset days of GDACS flood events against matched non-flood days at the same places, and validated by holding out whole events. Its percentages are calibrated against that matched sample: they say how flood-like the conditions are, and they are not the real-world daily chance of a flood, which is far lower.</p>
           {m.loading ? <Skeleton className="h-28" /> : m.error ? <ErrorState error={m.error} onRetry={m.reload} title="Model card unavailable" /> : (
             <div className="space-y-4 border border-hair p-5">
@@ -89,7 +113,7 @@ export default function Methodology() {
             </div>
           )}
         </Sec>
-        <Sec title="District risk">
+        <Sec id="risk" title="District risk">
           <p>Score = 100 × (0.5 × hazard + 0.3 × exposure + 0.2 × vulnerability), each part between 0 and 1 on fixed scales, so a score means the same thing in every country.</p>
           <ul className="mt-3 list-disc space-y-1.5 pl-5">
             <li><strong>Hazard</strong>: share of land that is low-lying (within 10 m of the lowest ground within 2 km; full weight at 60%), share of land that has flooded seasonally since 1984 (JRC; full at 10%), and rain forecast for the next 72 hours (full at 150 mm), weighted 45 / 30 / 25.</li>
@@ -98,7 +122,7 @@ export default function Methodology() {
           </ul>
           <p className="mt-3">If you have run a flood detection over the same area, each unit also shows how much of it is flooded now. That is reported beside the score, not mixed into it.</p>
         </Sec>
-        <Sec title="Lifeline access">
+        <Sec id="lifeline" title="Lifeline access">
           <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains or it stands in the water. The hub is the place centre unless you choose one; if the centre is flooded, routes start from the nearest dry road and the report says how far away that is.</p>
         </Sec>
         <Sec id="limitations" title="Limitations">
@@ -113,6 +137,8 @@ export default function Methodology() {
             <li>Ambrosia supports decisions. It is not an official warning service.</li>
           </ul>
         </Sec>
+        </div>
+        </div>
       </main>
     </div>
   )

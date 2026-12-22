@@ -34,8 +34,9 @@ export default function SharedReport() {
         {a && (
           <>
             <p className="border border-hair bg-white/[0.03] px-3 py-2 text-xs text-mute">A read-only report shared by the person who ran it. Figures are as of the run date.</p>
+            {(a.params?.weather || a.params?.rain) && <p role="note" className="border border-sev-moderate/40 bg-sev-moderate/5 px-3 py-2 text-sm">The weather behind this report was supplied by that person’s browser and has not been verified by the server. Run your own analysis before relying on it.</p>}
             <header className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}</div>
+              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.place.name}</h1>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}</div>
               {a.level && <LevelBadge level={a.level} />}
             </header>
             <ReportBody a={a} fileUrl={(n) => shared.fileUrl(token, n)} />

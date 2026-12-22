@@ -59,9 +59,9 @@ function Forecast({ a }) {
   return (
     <>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Highest flood signal" value={signal(r.peak.probability)} /><Stat label="On" value={day(r.peak.date)} /><Stat label="Model ROC-AUC" value={fmt(r.model.roc_auc, 2)} /><Stat label="River gauge" value={r.river.has_river ? 'Nearby' : 'None'} /></div>
-      <Chart title="Flood signal and rainfall by day" desc="Bars show rain in millimetres; the line shows how closely each day matches the onset of past reported floods (not the chance of a flood).">
-        <ComposedChart data={data}><CartesianGrid stroke="#ffffff10" vertical={false} /><XAxis dataKey="label" {...AX} /><YAxis yAxisId="l" domain={[0, 100]} unit="%" {...AX} /><YAxis yAxisId="r" orientation="right" unit="mm" {...AX} /><Tooltip {...TT} />
-          <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Flood signal (0–100)" stroke="#F2D16D" strokeWidth={2} dot={{ r: 3 }} /></ComposedChart>
+      <Chart title="Flood signal (0 to 100, line) and rain (mm, bars)" desc="Bars show rain in millimetres; the line shows how closely each day matches the onset of past reported floods (not the chance of a flood).">
+        <ComposedChart data={data}><CartesianGrid stroke="#ffffff10" vertical={false} /><XAxis dataKey="label" {...AX} /><YAxis yAxisId="l" domain={[0, 100]} {...AX} /><YAxis yAxisId="r" orientation="right" unit="mm" {...AX} /><Tooltip {...TT} />
+          <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Flood signal (0–100)" stroke="#F2D16D" strokeWidth={2} dot={({ cx, cy, payload }) => <circle key={payload.date} cx={cx} cy={cy} r={5} fill={LEVEL_HEX[payload.level]} stroke="#07090e" strokeWidth={2} />} /></ComposedChart>
       </Chart>
       <Table caption="Daily forecast" head={['Date', 'Flood signal', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), signal(d.probability), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
       <div><p className="label mb-2">What is driving this</p><Table caption="Forecast drivers" head={['Driver', 'Value', 'Percentile vs. local climate', 'Effect']} rows={r.drivers.map((d) => [d.label, `${fmt(d.value, 2)} ${d.unit}`, ordinal(d.percentile), d.direction === 'up' ? '▲ raises risk' : '▼ lowers risk'])} /></div>
@@ -177,14 +177,13 @@ export default function Report() {
         {a && (
           <>
             <header className="flex flex-wrap items-start justify-between gap-4">
-              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.title}</h1><p className="mt-1 text-sm text-mute">{a.place.name}</p>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}</div>
+              <div><p className="label">{KIND_LABEL[a.kind]} · {when(a.created_at)}</p><h1 className="display mt-1 text-4xl leading-tight">{a.place.name}</h1>{periodLine(a) && <p className="mt-1 text-sm text-mute">{periodLine(a)}</p>}{a.level && <div className="mt-3 flex"><LevelBadge level={a.level} /></div>}</div>
               <div className="flex flex-wrap items-center gap-2">
-                {a.level && <LevelBadge level={a.level} />}
+                {a.status === 'succeeded' && <Share a={a} onChange={q.reload} />}
                 {a.status === 'succeeded' && <Button variant="ghost" loading={busy === 'pdf'} onClick={pdf}>Export PDF</Button>}
                 <Button as={Link} to={`/app?a=${a.id}`} variant="ghost">View on globe</Button>
                 <Button variant="danger" onClick={() => setConfirm(true)}>Delete</Button>
               </div>
-              {a.status === 'succeeded' && <Share a={a} onChange={q.reload} />}
             </header>
             {confirm && (
               <div role="alertdialog" aria-labelledby="dlg" className="border border-sev-severe/40 bg-sev-severe/5 p-4">

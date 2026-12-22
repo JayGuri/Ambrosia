@@ -151,8 +151,8 @@ export default function ResultPanel({ job, geoState, vis, setVis, onNew, onLifel
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 ref={head} tabIndex={-1} className="display mt-1 text-2xl leading-tight outline-none">{a.title}</h2>{periodLine(a) && <p className="mt-1 text-xs text-mute">{periodLine(a)}</p>}</div>
-        <Button variant="quiet" className="min-h-[36px] shrink-0 px-2" onClick={onNew}>New analysis</Button>
+        <div><p className="label">{KIND_LABEL[a.kind]}</p><h2 ref={head} tabIndex={-1} className="display mt-1 text-2xl leading-tight outline-none">{a.place.name}</h2>{periodLine(a) && <p className="mt-1 text-xs text-mute">{periodLine(a)}</p>}</div>
+        <Button variant="quiet" className="-mr-2 -mt-2 min-h-[36px] shrink-0 px-2" onClick={onNew}>New analysis</Button>
       </div>
       {a.status !== 'succeeded' && <JobProgress a={a} onRetry={onNew} onCancel={a.status === 'queued' || a.status === 'running' ? cancel : null} reconnecting={reconnecting} lastOk={lastOk} />}
       {a.status === 'succeeded' && a.result && (

@@ -18,11 +18,12 @@ const useReduced = () => {
   return r
 }
 
+// Every picture is an unedited result from the tool; the caption says which run it is.
 const TOOLS = [
-  { t: 'Flood detection', d: 'Compares Sentinel-1 radar from two date windows and outlines newly inundated land, with area, radar signal strength and a confidence rating.' },
-  { t: 'Flood forecast', d: 'A 7-day flood outlook for any point: how closely each day matches the onset of past floods, from a model trained on real flood events and scored against simple baselines.' },
-  { t: 'District risk', d: 'Ranks sub-districts by hazard, exposure and vulnerability, with the plain-English drivers behind each score.' },
-  { t: 'Lifeline access', d: 'Routes from a hub to hospitals, schools and shelters before and during a flood, and flags the ones that are cut off.' },
+  { id: 'detection', q: 'Where is the water now?', t: 'Flood detection', d: 'Radar sees through cloud and darkness. Two date windows are compared, and land that turned to open water is outlined with its area and a confidence rating.', alt: 'Street map of Larkana District with flooded land outlined in blue along the Indus plain.', cap: 'Larkana, Pakistan. 25 August to 20 September 2022 against June and early July.' },
+  { id: 'forecast', q: 'Is a flood coming?', t: 'Flood forecast', d: 'Each of the next seven days is scored from 0 to 100 on how closely it matches the start of past floods. The model learned from 1,400 real flood events.', alt: 'Seven-day chart for Makassar: the flood signal peaks at 75 out of 100 on the second day, alongside 37 and 33 millimetres of rain on the first two days.', cap: 'Makassar, Indonesia. Run on 22 December 2026.' },
+  { id: 'risk', q: 'Who is most exposed?', t: 'District risk', d: 'Ranks each sub-district by its terrain, flood history, people and hospitals, and gives the reasons behind every score in plain words.', alt: 'Map of Kolhapur District with sub-districts shaded by risk; two in the east stand out in yellow.', cap: 'Kolhapur, India. Shirol, badly hit in 2019, ranks first.' },
+  { id: 'lifeline', q: 'Who gets cut off?', t: 'Lifeline access', d: 'Closes every flooded road, then finds the way to each hospital and school again. You see which are unreachable and which need a long detour.', alt: 'Street map of Vashi: a flooded circle closes roads in red, with cut-off facilities in red, reachable ones in green and a detour route in gold.', cap: 'Vashi, India. A what-if flood cuts off 25 of 48 hospitals and schools.' },
 ]
 const SOURCES = [
   ['Sentinel-1 radar', 'Copernicus / ESA, via Microsoft Planetary Computer'],
@@ -32,25 +33,39 @@ const SOURCES = [
   ['GDACS', 'Global Disaster Alert and Coordination System: flood events used as training labels'],
 ]
 
-function Pricing() {
+function Pricing({ authed }) {
   const { data, error, loading, reload } = useQuery(() => billing.plans(), [])
+  // Without billing there is nothing to buy: one clear invitation instead of a lone price card.
+  if (data && !data.enabled) {
+    const free = data.plans.find((p) => !p.price_inr)
+    return (
+      <section id="pricing" className="relative overflow-hidden border-t border-hair">
+        <img src="/poster.jpg" alt="" aria-hidden loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-40" />
+        <div className="absolute inset-0 bg-gradient-to-b from-ink via-ink/50 to-ink" />
+        <div className="relative mx-auto max-w-3xl px-6 py-32 text-center">
+          <h2 className="display text-5xl sm:text-6xl">Pick a place. See the water.</h2>
+          <p className="mx-auto mt-5 max-w-md text-ivory/80">Free to use, with {free?.daily_analyses ?? 10} analyses a day. Every analysis, the archive, reports and share links are included. No card needed.</p>
+          <LinkButton to={authed ? '/app' : '/signup'} className="mt-9">{authed ? 'Open workspace' : 'Start free'}</LinkButton>
+        </div>
+      </section>
+    )
+  }
   return (
     <section id="pricing" className="mx-auto max-w-6xl px-6 py-24">
-      <h2 className="display text-4xl sm:text-5xl">{data && !data.enabled ? 'Free to use' : 'Plans'}</h2>
+      <h2 className="display text-4xl sm:text-5xl">Plans</h2>
       {loading && <div className="mt-10 grid gap-4 sm:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-56" />)}</div>}
       {error && <div className="mt-8"><ErrorState error={error} onRetry={reload} title="Pricing is unavailable right now" /></div>}
       {data && (
         <>
-          {/* Without billing there is nothing to buy, so only the free plan is shown. */}
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
-            {data.plans.filter((p) => data.enabled || !p.price_inr).map((p) => (
+            {data.plans.map((p) => (
               <div key={p.id} className="flex flex-col border border-hair bg-ink-2 p-6">
                 <h3 className="display text-3xl">{p.name}</h3>
                 <p className="mt-2 font-mono text-2xl text-gold">{p.price_inr ? `₹${p.price_inr.toLocaleString()}` : 'Free'}{p.price_inr ? <span className="text-sm text-faint"> /month</span> : null}</p>
                 <p className="mt-1 text-sm text-mute">{p.daily_analyses} analyses per day</p>
                 <ul className="mt-5 flex-1 space-y-2 text-sm text-ivory/80">{p.features.map((f) => <li key={f} className="flex gap-2"><span aria-hidden className="text-gold">+</span>{f}</li>)}</ul>
                 {p.price_inr > 0
-                  ? <Button variant="ghost" className="mt-6" disabled={!data.enabled} as={data.enabled ? Link : 'button'} {...(data.enabled ? { to: '/app/account' } : {})}>{data.enabled ? 'Upgrade' : 'Billing not configured'}</Button>
+                  ? <Button variant="ghost" className="mt-6" as={Link} to="/app/account">Upgrade</Button>
                   : <LinkButton to="/signup" variant="ghost" className="mt-6">Start free</LinkButton>}
               </div>
             ))}
@@ -67,13 +82,13 @@ export default function Landing() {
   useEffect(() => { document.title = 'Ambrosia: flood intelligence' }, [])
   return (
     <div>
-      {/* Phones: compact mark and the account actions only; Methodology is the hero's "How it works" and Plans is below. */}
+      {/* Phones: compact mark and the account actions only; the other links are one scroll away. */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-3 px-4 py-5 sm:px-12">
         <span className="sm:hidden"><Logo compact /></span>
         <span className="hidden sm:block"><Logo /></span>
         <nav aria-label="Main" className="flex items-center gap-1 whitespace-nowrap text-sm">
           <Link className="hidden px-3 py-2 text-mute hover:text-ivory sm:block" to="/methodology">Methodology</Link>
-          <a className="hidden px-3 py-2 text-mute hover:text-ivory sm:block" href="#pricing">Plans</a>
+          <a className="hidden px-3 py-2 text-mute hover:text-ivory sm:block" href="#tools">What it does</a>
           {status === 'authed'
             ? <LinkButton to="/app" className="ml-2 min-h-[40px]">Open workspace</LinkButton>
             : <><Link className="px-3 py-2 text-mute hover:text-ivory" to="/login">Sign in</Link><LinkButton to="/signup" className="ml-1 min-h-[40px]">Get started</LinkButton></>}
@@ -90,7 +105,7 @@ export default function Landing() {
               <LinkButton to={status === 'authed' ? '/app' : '/signup'}>{status === 'authed' ? 'Open workspace' : 'Start free'}</LinkButton>
               <LinkButton to="/methodology" variant="ghost">How it works</LinkButton>
             </div>
-            <p className="mt-14 text-xs text-faint" aria-hidden>Scroll</p>
+            <a href="#example" className="mt-12 inline-block px-3 py-2 text-sm text-mute underline-offset-4 hover:text-ivory hover:underline">See a real result</a>
           </div>
         </section>
 
@@ -113,16 +128,24 @@ export default function Landing() {
           </dl>
         </section>
 
-        <section className="mx-auto max-w-6xl px-6 py-24">
-          <h2 className="display max-w-2xl text-4xl sm:text-5xl">Four analyses, one workspace.</h2>
-          <dl className="mt-12 grid gap-px bg-white/[0.07] sm:grid-cols-2">
-            {TOOLS.map((x) => (
-              <div key={x.t} className="bg-ink p-8">
-                <dt className="display text-3xl">{x.t}</dt>
-                <dd className="mt-3 max-w-md text-mute">{x.d}</dd>
-              </div>
+        <section className="mx-auto max-w-6xl px-6 py-28" aria-labelledby="tools">
+          <h2 id="tools" className="display max-w-2xl text-4xl sm:text-5xl">Four questions that matter in a flood.</h2>
+          <div className="mt-16 space-y-20 sm:space-y-28">
+            {TOOLS.map((x, i) => (
+              <article key={x.id} className={`grid items-center gap-8 lg:gap-14 ${i % 2 ? 'lg:grid-cols-[7fr_5fr]' : 'lg:grid-cols-[5fr_7fr]'}`}>
+                <div className={i % 2 ? 'lg:order-2' : ''}>
+                  <h3 className="display text-3xl sm:text-4xl">{x.q}</h3>
+                  <p className="mt-2 text-gold">{x.t}</p>
+                  <p className="mt-4 max-w-md text-mute">{x.d}</p>
+                </div>
+                <figure>
+                  <img src={`/results/${x.id}.webp`} width="1200" height={x.id === 'forecast' ? 456 : 781} loading="lazy" alt={x.alt} className="h-auto w-full border border-hair" />
+                  <figcaption className="mt-2 text-xs text-faint">{x.cap}</figcaption>
+                </figure>
+              </article>
             ))}
-          </dl>
+          </div>
+          <p className="mt-10 text-xs text-faint">Map data © <a className="underline hover:text-ivory" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Contains modified Copernicus Sentinel data 2022.</p>
         </section>
 
         <section className="border-y border-hair bg-ink-2/60">
@@ -151,7 +174,7 @@ export default function Landing() {
           <Link to="/methodology" className="mt-6 inline-block text-gold underline-offset-4 hover:underline">Read the methodology and model card</Link>
         </section>
 
-        <Pricing />
+        <Pricing authed={status === 'authed'} />
       </main>
       <footer className="border-t border-hair px-6 py-10 text-sm text-faint">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">

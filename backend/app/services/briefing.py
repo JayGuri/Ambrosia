@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-BROWSER_WEATHER = "The weather for this run was fetched by the browser of the person who ran it, not by the server."
+BROWSER_WEATHER = "The weather for this run was supplied by the browser of the person who ran it; the server checked "\
+                  "that the values are possible, not that they are true."
 
 
 def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
