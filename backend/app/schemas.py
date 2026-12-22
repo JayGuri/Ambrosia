@@ -39,8 +39,10 @@ class BBoxPlace(BaseModel):
             raise ValueError("Boundary is not valid GeoJSON.") from exc
         if shapely.get_num_coordinates(geom) > 5000:
             raise ValueError("Boundary is too detailed (more than 5,000 points).")
+        # Reject rather than repair: buffer(0)/make_valid have unbounded cost and can multiply vertices. Outlines
+        # from /places are simplified with topology preserved, so a valid client never hits this.
         if not geom.is_valid:
-            geom = geom.buffer(0)
+            raise ValueError("Boundary polygon is self-intersecting or otherwise invalid.")
         if geom.is_empty:
             raise ValueError("Boundary has no area.")
         return mapping(geom)

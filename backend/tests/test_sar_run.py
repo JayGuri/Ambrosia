@@ -101,3 +101,11 @@ def test_boundary_validation(authed, archive):
     assert authed.post("/api/analyses", json=p).status_code == 422
     p["params"]["place"]["boundary"] = {"type": "Point", "coordinates": [68.05, 27.45]}
     assert authed.post("/api/analyses", json=p).status_code == 202  # point places fall back to the bbox
+
+
+def test_invalid_boundary_is_rejected_not_repaired(authed, archive):
+    p = payload()
+    bowtie = [[68.0, 27.4], [68.1, 27.5], [68.1, 27.4], [68.0, 27.5], [68.0, 27.4]]
+    p["params"]["place"]["boundary"] = {"type": "Polygon", "coordinates": [bowtie]}
+    r = authed.post("/api/analyses", json=p)
+    assert r.status_code == 422 and "invalid" in r.json()["error"]["message"]
