@@ -152,3 +152,13 @@ def test_lifeline_headline_grammar():
     s = {"total": 26, "cut_off": 1, "limited": 1, "accessible": 24, "roads_blocked_km": 1.0}
     h = briefing.lifeline("around Vashi", s, [], ["hospital", "police"], [])["headline"]
     assert h == "1 of 26 hospitals and police stations around Vashi is cut off and 1 needs a detour of at least 20%."
+
+
+def test_lifeline_bullets_singular_and_truncation():
+    from app.services import briefing
+    fac = [{"name": f"H{i}", "flooded": True, "status": "cut_off", "detour_factor": None} for i in range(5)]
+    fac.append({"name": "Dry", "flooded": False, "status": "cut_off", "detour_factor": None})
+    s = {"total": 6, "cut_off": 6, "limited": 0, "accessible": 0, "roads_blocked_km": 1.0}
+    bullets = briefing.lifeline("in X", s, fac, ["hospital"], [])["bullets"]
+    assert "5 facilities stand inside the flood area: H0, H1, H2, H3…" in bullets
+    assert "1 more is on dry ground but every road to it crosses water: Dry." in bullets

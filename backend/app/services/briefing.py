@@ -89,12 +89,13 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
     bullets = [f"{summary['roads_blocked_km']:,.1f} km of road run through the flood area and are treated as closed."]
     flooded = [f for f in facilities if f["flooded"]]
     if flooded:
-        bullets.append(f"{len(flooded)} facilities stand inside the flood area: "
-                       + ", ".join(f["name"] for f in flooded[:4]) + ("…" if len(flooded) > 4 else "") + ".")
+        bullets.append(f"{len(flooded)} {'facility stands' if len(flooded) == 1 else 'facilities stand'} inside the flood area: "
+                       + ", ".join(f["name"] for f in flooded[:4]) + ("…" if len(flooded) > 4 else "."))
     stranded = [f for f in facilities if f["status"] == "cut_off" and not f["flooded"]]
     if stranded:
-        bullets.append(f"{len(stranded)} more are on dry ground but every road to them crosses water: "
-                       + ", ".join(f["name"] for f in stranded[:4]) + ("…" if len(stranded) > 4 else "") + ".")
+        bullets.append(f"{len(stranded)} more {'is' if len(stranded) == 1 else 'are'} on dry ground but every road to "
+                       f"{'it' if len(stranded) == 1 else 'them'} crosses water: "
+                       + ", ".join(f["name"] for f in stranded[:4]) + ("…" if len(stranded) > 4 else "."))
     worst = max((f for f in facilities if f["status"] == "limited"), key=lambda f: f["detour_factor"] or 0, default=None)
     if worst:
         bullets.append(f"Longest detour: {worst['name']}, {worst['crisis_m'] / 1000:.1f} km instead of "
