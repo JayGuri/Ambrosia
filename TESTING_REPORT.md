@@ -1,6 +1,6 @@
 # Testing report
 
-State on 22 December 2026, branch `revival` at `bceca1f`.
+State on 22 December 2026, branch `revival`.
 
 ## Automated
 
@@ -52,13 +52,12 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 | Production build with CSP (landing, signup, workspace with ion imagery, report, PDF export) | 0 console messages |
 | Docker image | Health (db ok), SPA root and deep link 200, signup 201, HSTS and X-Frame-Options present, runs as uid 10001 |
 | Compose with Postgres 17 | Migrations to head, signup writes a row, lifeline succeeds (51 s on a cold cache), 187 KB GeoJSON served |
-| Layout | Checked at 390 px and desktop widths; result framing adapts to the panel |
+| Layout | Checked at 390 px, 768 px and desktop: landing, workspace idle and with a result, report. The 768 px walk found two defects, both fixed |
 
 ## Not verified
 
 - **Forecast against a trained model, live.** The training set is still being built.
 - **CI.** It has never run, because nothing has been pushed.
-- **768 px.** No route-by-route walk at this width.
 - **Lighthouse scores.** Not measured.
 - **A live E2E journey spec.** The journey was walked by hand, not scripted.
 - **Google OAuth and Razorpay checkout against real accounts.** The disabled paths and signature logic are tested; the live providers are not.

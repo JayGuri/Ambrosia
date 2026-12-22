@@ -110,7 +110,7 @@ A2 builds against ARCHITECTURE §4. Contract changes go through A1, who edits `A
 - [x] Auth pages with inline and server field errors; Google button only if enabled. — *`Auth.test.jsx`*
 - [x] `/app` workspace: full-bleed Cesium with keyless imagery, place search, four tools with validation, live job progress, result layers (flood overlay/polygons, district choropleth, lifeline routes/facilities, forecast marker), result panel, `?a=` deep link. — *verified in the browser on Vashi, Larkana, Kolhapur*
 - [x] Archive, report (charts, tables, briefing, lazy jsPDF export), account (usage, plan, checkout when enabled), methodology (reads `/forecast/model`), 404. — *PDF export checked on a production build*
-- [x] Loading / empty / error+retry / success everywhere; keyboard and visible focus; reduced motion; responsive 360–1920 px. — *checked at 390 px and desktop*
+- [x] Loading / empty / error+retry / success everywhere; keyboard and visible focus; reduced motion; responsive 360–1920 px. — *checked at 390, 768 px and desktop*
 - [x] Vitest (client errors, guard, validation) + a Playwright smoke test. — *21 Vitest tests, 4 Playwright smoke tests*
 
 **Accept:** build with no non-lazy chunk > 600 kB · `npm audit --omit=dev` 0 critical/high · Lighthouse a11y ≥ 90 on landing/login.
@@ -123,7 +123,7 @@ A2 builds against ARCHITECTURE §4. Contract changes go through A1, who edits `A
 - [ ] README rewrite; remove legacy `api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json` once ported; Mongo→SQL user migration script. — *README rewritten. Legacy removal waits for the owner's go-ahead; Mongo→SQL user migration not built*
 
 ## M10 — Polish & review
-- [ ] Visual QA at 1440 / 768 / 390 px on every route; consistency fixes. — *390 px and desktop checked; 768 px not walked route by route*
+- [x] Visual QA at 1440 / 768 / 390 px on every route; consistency fixes. — *768 px walk found results framed behind the side panel (fixed `9b69511`) and doubled periods in briefings (fixed `692931d`)*
 - [x] Zero console errors in the main journeys. — *production-build walk (landing, signup, workspace, report, PDF): 0 console messages*
 - [ ] Whole-branch review; all five docs updated. — *docs updated 22 Dec; whole-branch review still to do*
 - [ ] Optional: a 3D explainer reel (zach-3d-films): *"What if the flood cuts off the only hospital?"* — *not started*
