@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -16,10 +17,11 @@ from app import (
 from app.db import get_db
 from app.errors import ApiError
 from app.models import Analysis, AnalysisFile, User, utcnow
-from app.schemas import KIND_TITLES, AnalysisIn
+from app.schemas import AnalysisIn, title_for
 from app.security import claim_quota, current_user, daily_limit, effective_plan, refund_quota
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
+_create_lock = threading.Lock()  # makes the active-count check, quota claim and insert one step
 MAX_ACTIVE = 3  # per user; bounds what one account can hold in the shared queue
 
 
@@ -53,25 +55,27 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
     if req.kind == "forecast" and not predict.MODEL_PATH.exists():
         # Known before queuing: refuse without creating a doomed job or spending the user's quota.
         raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")
-    active = db.scalar(select(func.count()).select_from(Analysis).where(
-        Analysis.user_id == user.id, Analysis.status.in_(("queued", "running"))))
-    if active >= MAX_ACTIVE:
-        raise ApiError(429, "too_many_active", f"You already have {active} analyses in progress. "
-                       "Wait for one to finish or cancel it.")
-    limit = daily_limit(user)
-    if not claim_quota(db, user):
-        raise ApiError(429, "quota_exceeded",
-                       f"You've used all {limit} analyses on the {user.plan} plan today. Upgrade or try again tomorrow.")
-    p = req.params
-    if req.kind == "forecast":
-        lat, lon, bbox = p.place.lat, p.place.lon, None
-    else:
-        (lat, lon), bbox = p.place.center, p.place.bbox
-    a = Analysis(user_id=user.id, kind=req.kind, title=f"{KIND_TITLES[req.kind]} · {p.place.name.split(',')[0]}"[:200],
-                 place_name=p.place.name, lat=lat, lon=lon, bbox=bbox, params=p.model_dump(mode="json"),
-                 stage="Queued")
-    db.add(a)
-    db.commit()
+    # ponytail: in-process lock (one API process per deployment); a row lock on the user if this ever scales out.
+    with _create_lock:
+        active = db.scalar(select(func.count()).select_from(Analysis).where(
+            Analysis.user_id == user.id, Analysis.status.in_(("queued", "running"))))
+        if active >= MAX_ACTIVE:
+            raise ApiError(429, "too_many_active", f"You already have {active} analyses in progress. "
+                           "Wait for one to finish or cancel it.")
+        limit = daily_limit(user)
+        if not claim_quota(db, user):
+            raise ApiError(429, "quota_exceeded",
+                           f"You've used all {limit} analyses on the {user.plan} plan today. Upgrade or try again tomorrow.")
+        p = req.params
+        if req.kind == "forecast":
+            lat, lon, bbox = p.place.lat, p.place.lon, None
+        else:
+            (lat, lon), bbox = p.place.center, p.place.bbox
+        a = Analysis(user_id=user.id, kind=req.kind, title=title_for(req.kind, p),
+                     place_name=p.place.name, lat=lat, lon=lon, bbox=bbox, params=p.model_dump(mode="json"),
+                     stage="Queued")
+        db.add(a)
+        db.commit()
     jobs.submit(a.id, plan=effective_plan(user))
     db.refresh(a)
     return {"analysis": detail(a)}

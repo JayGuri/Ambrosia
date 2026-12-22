@@ -14,9 +14,10 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.config import get_settings
 from app.db import session_scope
@@ -61,6 +62,16 @@ class JobContext:
 # Refund only failures nobody can trigger on purpose: a provider outage, a server restart, a missing runner.
 # Timeouts and unexpected errors can follow from the input (a huge or odd area), so they still count.
 REFUNDED = {"upstream_unavailable", "interrupted", "unsupported"}
+REFUND_CAP = 5  # per user per day, so no failure code, however triggered, gives unlimited free runs
+
+
+def _refund(db, a: Analysis) -> None:
+    day = a.created_at.date()
+    refunded = db.scalar(select(func.count()).select_from(Analysis).where(
+        Analysis.user_id == a.user_id, Analysis.status == "failed", Analysis.error_code.in_(REFUNDED),
+        Analysis.created_at >= datetime.combine(day, datetime.min.time())))
+    if refunded <= REFUND_CAP:  # counts this one
+        refund_quota(db, a.user_id, day)
 
 
 class Cancelled(AnalysisError):
@@ -117,8 +128,7 @@ def _fail(analysis_id: str, code: str, message: str) -> None:
         failed = db.execute(update(Analysis).where(Analysis.id == analysis_id, Analysis.status == "running").values(
             status="failed", error_code=code, error_message=message, finished_at=utcnow(), stage=None)).rowcount
         if failed and code in REFUNDED:
-            a = db.get(Analysis, analysis_id)
-            refund_quota(db, a.user_id, a.created_at.date())
+            _refund(db, db.get(Analysis, analysis_id))
 
 
 def execute(analysis_id: str) -> None:
@@ -163,7 +173,8 @@ def recover_interrupted() -> None:
         for a in db.scalars(select(Analysis).where(Analysis.status == "running")):
             a.status, a.error_code, a.finished_at, a.stage = "failed", "interrupted", utcnow(), None
             a.error_message = "The server restarted while this analysis was running. Please run it again."
-            refund_quota(db, a.user_id, a.created_at.date())
+            db.flush()
+            _refund(db, a)
         queued = [(aid, effective_plan(u)) for aid, u in db.execute(
             select(Analysis.id, User).join(User, User.id == Analysis.user_id).where(Analysis.status == "queued")
             .order_by(Analysis.created_at))]

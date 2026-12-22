@@ -140,7 +140,8 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
              "flood_pct": round(100 * flood_km2 / land_km2, 2), "permanent_water_km2": round(perm_km2, 3),
              "resolution_m": round(grid.resolution_m, 1), "scenes_pre": len(pre_items), "scenes_post": len(post_items),
              "threshold_db": det.threshold_db, "threshold_method": det.method,
-             "orbit": orbit, "valid_pct": round(100 * valid_km2 / aoi_km2, 1)}
+             "orbit": orbit, "valid_pct": round(100 * valid_km2 / aoi_km2, 1),
+             "land_km2": round(land_km2, 2), "no_radar_km2": round(aoi_km2 - valid_km2, 2)}
     severity = d.severity(flood_km2, stats["flood_pct"])
     conf = d.confidence(det, len(pre_items), len(post_items), valid_km2 / aoi_km2)
     depth = d.depth_proxy(det)

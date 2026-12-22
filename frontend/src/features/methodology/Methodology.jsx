@@ -33,7 +33,7 @@ export default function Methodology() {
           </ul>
         </Sec>
         <Sec title="Flood detection">
-          <p>We build median radar composites for a before and an after window, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. When the change separates cleanly into two groups, the threshold is chosen automatically (Otsu, kept between −6 and −1.5 dB); otherwise a fixed −3 dB is used, and a pixel counts as flooded only if it is also below an absolute water level.</p>
+          <p>We build median radar composites for a reference period (normal conditions) and the period to check, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. When the change separates cleanly into two groups, the threshold is chosen automatically (Otsu, kept between −6 and −1.5 dB); otherwise a fixed −3 dB is used, and a pixel counts as flooded only if it is also below an absolute water level.</p>
           <p>Permanent water, steep slopes and tiny speckle patches are removed. Areas are measured geodesically. Confidence combines scene coverage with how cleanly the change separates from noise.</p>
         </Sec>
         <Sec title="Flood forecast">
@@ -76,7 +76,7 @@ export default function Methodology() {
         <Sec title="Limitations">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">
             <li>Radar can miss floods under dense vegetation or in built-up areas, and can over-report on smooth sand or wet snow.</li>
-            <li>Flood depth is a proxy class, not a measurement.</li>
+            <li>“Radar drop” (how much darker flooded ground turned) is a proxy for open, standing water, not a depth in metres.</li>
             <li>The forecast is trained on reported events, which are biased toward populated and well-covered regions.</li>
             <li>The risk score is a transparent index, not a validated loss model.</li>
             <li>OpenStreetMap coverage varies, so road and facility results are weaker where mapping is sparse.</li>

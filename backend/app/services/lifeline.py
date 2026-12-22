@@ -267,13 +267,18 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
 
     summary = {"total": len(results), **{s: sum(r["status"] == s for r in results)
                                           for s in ("accessible", "limited", "cut_off")},
-               "roads_blocked_km": round(float(blocked_m) / 1000, 2)}
+               "roads_blocked_km": round(float(blocked_m) / 1000, 2),
+               "by_type": {t: {"total": sum(r["type"] == t for r in results),
+                               **{s: sum(r["type"] == t and r["status"] == s for r in results) for s in ("limited", "cut_off")}}
+                           for t in sorted({r["type"] for r in results})}}
     hub_out = {"lat": round(hub_pt.y, 6), "lon": round(hub_pt.x, 6), "snapped": True, "moved_km": round(moved_km, 2)}
     result = {"hub": hub_out, "summary": summary, "facilities": results, "layers_file": "lifeline.geojson",
               "flood_source": fl["source"],
               "briefing": briefing.lifeline(briefing.where(params["place"]), summary, results, params["facility_types"],
-                                                caveats)}
-    level = "none" if not summary["cut_off"] and not summary["limited"] else \
+                                            caveats, scenario_km=fl["radius_m"] / 1000 if fl["source"] == "circle" else None)}
+    # A drawn circle is a what-if, not an observed flood: it gets no severity.
+    level = "scenario" if fl["source"] == "circle" else \
+        "none" if not summary["cut_off"] and not summary["limited"] else \
         "severe" if summary["cut_off"] / summary["total"] >= 0.3 else \
         "high" if summary["cut_off"] else "moderate" if summary["limited"] / summary["total"] >= 0.2 else "low"
     files = {"lifeline.geojson": (json.dumps({"type": "FeatureCollection", "features": features},

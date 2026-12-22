@@ -14,7 +14,8 @@
   --gold-dim: 166 136 58;
   /* severity scale: mirrors the API Level, always paired with a label + bar shape */
   --sev-none: 110 135 168;
-  --sev-low: 95 167 119;
+  --sev-low: 179 173 148; /* neutral sand, not green: low is the lowest here, not safe */
+  --sev-scenario: 150 160 178; /* what-if runs (a drawn circle): no severity */
   --sev-moderate: 224 190 60;
   --sev-high: 232 124 52;
   --sev-severe: 240 82 88;

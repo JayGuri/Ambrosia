@@ -13,9 +13,25 @@ def _b(headline: str, bullets: list[str], caveats: list[str]) -> dict[str, Any]:
 PLURAL = {"police": "police stations"}
 
 
-def _ordinal(p: float) -> str:
-    n = round(p)
-    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+def _d(iso: str) -> str:
+    """The one date format briefings use: 'Sat 26 Dec 2026'."""
+    return datetime.date.fromisoformat(iso[:10]).strftime("%a %d %b %Y")
+
+
+def _span(start: str, end: str) -> str:
+    s, e = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+    return f"{s:%d %b}{f' {s:%Y}' if s.year != e.year else ''} – {e:%d %b %Y}"
+
+
+def _usual(p: float) -> str:
+    """Where a value sits among days that were not followed by a flood, in words a resident can use."""
+    return ("far below" if p < 10 else "below" if p < 35 else "about" if p <= 65 else "above" if p <= 90
+            else "far above") + " what is usual on days without floods"
+
+
+def signal(p: float) -> str:
+    """The forecast score as a 0-100 signal; never a percentage, which reads as a chance."""
+    return f"{round(100 * p)}/100"
 
 
 def _names(items: list[dict], n: int = 4) -> str:
@@ -34,8 +50,8 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
     if severity == "none":
         head = f"No significant new flooding detected {name}."
     else:
-        head = (f"{stats['flood_km2']:,.1f} km² of newly flooded land {name} "
-                f"({stats['flood_pct']:.1f}% of observed land): {severity} flooding.")
+        head = (f"{stats['flood_km2']:,.1f} km² of newly flooded land {name}, "
+                f"{stats['flood_pct']:.1f}% of the land the radar could see. Severity: {severity}.")
     bullets = []
     if patches:
         p = patches[0]
@@ -44,8 +60,8 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
         if len(patches) > 1:
             bullets.append(f"{len(patches)} separate flooded patches are listed, largest first.")
     if severity != "none":
-        bullets.append(f"Flooded pixels darkened by {depth['mean_db_drop']:.1f} dB on average ({depth['category']} "
-                       "signal); stronger drops usually mean more open, persistent water.")
+        bullets.append(f"Flooded ground went {depth['mean_db_drop']:.1f} dB darker on radar on average ({depth['category']} "
+                       "drop). A stronger drop usually means open, standing water; it is not a depth in metres.")
     if stats["permanent_water_km2"] > 0:
         bullets.append(f"{stats['permanent_water_km2']:,.1f} km² of rivers and lakes that are normally wet were "
                        "excluded from the count.")
@@ -59,7 +75,8 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
     return _b(head, bullets, caveats)
 
 
-def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str]) -> dict[str, Any]:
+def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str],
+         rain_window: dict | None = None) -> dict[str, Any]:
     name = place.split(",")[0]
     if not districts:
         return _b(f"No {unit_label}s could be scored {name}.", [], caveats)
@@ -75,16 +92,24 @@ def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str])
     if len(districts) > 1:
         nxt = ", ".join(f"{d['name']} ({d['score']:.0f})" for d in districts[1:4])
         bullets.append(f"Next highest: {nxt}.")
-    wettest = max(districts, key=lambda d: d["rain_72h_mm"] or 0)
-    if wettest["rain_72h_mm"]:
-        bullets.append(f"Most rain forecast in the next 72 h: {wettest['name']} with {wettest['rain_72h_mm']:.0f} mm.")
+    if rain_window:
+        span = _span(rain_window["start"], rain_window["end"])
+        if top.get("rain_points"):
+            bullets.append(f"Forecast rain for {span} adds {top['rain_points']} of {top['name']}'s {top['score']} points; "
+                           f"the other {top['structural']} come from terrain, flood history, people and hospitals.")
+        else:
+            bullets.append(f"Little rain is forecast for {span}, so these scores are almost entirely terrain, flood "
+                           "history, people and hospitals. A wet spell would raise them.")
+        wettest = max(districts, key=lambda d: d["rain_72h_mm"] or 0)
+        if wettest["rain_72h_mm"]:
+            bullets.append(f"Most rain forecast for {span}: {wettest['name']} with {wettest['rain_72h_mm']:.0f} mm.")
     return _b(head, bullets, caveats + [
-        "Scores rank relative flood risk from terrain, water history, forecast rain, people and hospitals. "
-        "They are not a probability of flooding."])
+        "Scores rank flood risk within this area from terrain, flood history, forecast rain, people and hospitals. "
+        "They are not a chance of flooding, and \"low\" means lowest here, not safe."])
 
 
 def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str],
-             extra_caveats: list[str] | None = None) -> dict[str, Any]:
+             extra_caveats: list[str] | None = None, scenario_km: float | None = None) -> dict[str, Any]:
     name = place.split(",")[0]
     total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
     kinds = " and ".join(PLURAL.get(t, t.replace("_", " ") + "s") for t in types[:2]) + (" and more" if len(types) > 2 else "")
@@ -96,10 +121,23 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
         if lim:
             parts.append(f"{lim} {'needs' if lim == 1 else 'need'} a detour of at least 20%")
         head = " and ".join(parts) + "."
-    bullets = [f"{summary['roads_blocked_km']:,.1f} km of road run through the flood area and are treated as closed."]
+    area = "flood area"
+    if scenario_km is not None:  # a drawn circle: say it is a what-if, in the headline itself
+        area = "circle"
+        head = head.replace(f" {name}", "", 1)  # the place is named once, in the scenario clause
+        head = f"Scenario: if a {scenario_km:.1f} km circle {name} were flooded, " + head[0].lower() + head[1:]
+        head = head.replace(" are cut off", " would be cut off").replace(" is cut off", " would be cut off") \
+            .replace(" stay reachable", " would stay reachable").replace(" need a detour", " would need a detour") \
+            .replace(" needs a detour", " would need a detour")
+    bullets = [f"{summary['roads_blocked_km']:,.1f} km of road run through the {area} and are treated as closed."]
+    by = summary.get("by_type") or {}
+    noun = lambda t, n: t.replace("_", " ") if n == 1 else PLURAL.get(t, t.replace("_", " ") + "s")  # noqa: E731
+    hit = [f"{v['cut_off']} of {v['total']} {noun(t, v['total'])}" for t, v in by.items() if v["cut_off"]]
+    if len(by) > 1 and hit:
+        bullets.append("Cut off by type: " + ", ".join(hit) + ".")
     flooded = [f for f in facilities if f["flooded"]]
     if flooded:
-        bullets.append(f"{len(flooded)} {'facility stands' if len(flooded) == 1 else 'facilities stand'} inside the flood area: "
+        bullets.append(f"{len(flooded)} {'facility stands' if len(flooded) == 1 else 'facilities stand'} inside the {area}: "
                        + _names(flooded))
     stranded = [f for f in facilities if f["status"] == "cut_off" and not f["flooded"]]
     if stranded:
@@ -119,25 +157,25 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
 def forecast(place: str, result: dict) -> dict[str, Any]:
     name = place.split(",")[0]
     peak, days = result["peak"], result["days"]
-    day = datetime.date.fromisoformat(peak["date"]).strftime("%a %d %b")
+    day = _d(peak["date"])
     if peak["level"] in ("none", "low"):
-        head = f"No strong flood signal around {name} in the next 7 days (peak {peak['probability']:.0%} on {day})."
+        head = f"No strong flood signal around {name} in the next 7 days (highest {signal(peak['probability'])} on {day})."
     else:
-        head = f"{peak['level'].capitalize()} flood signal around {name}, peaking {day} at {peak['probability']:.0%}."
+        head = f"{peak['level'].capitalize()} flood signal around {name}, highest on {day} at {signal(peak['probability'])}."
     wettest = max(days, key=lambda d: d["precip_72h_mm"])
-    bullets = [f"Wettest 3-day spell: {wettest['precip_72h_mm']:.0f} mm by {wettest['date']}."]
+    bullets = [f"Wettest 3-day spell: {wettest['precip_72h_mm']:.0f} mm by {_d(wettest['date'])}."
+               if wettest["precip_72h_mm"] >= 1 else "No meaningful rain is forecast in the next 7 days."]
     for drv in result["drivers"][:3]:
         verb = "raises" if drv["direction"] == "up" else "lowers"
-        bullets.append(f"{drv['label']} ({drv['value']:g} {drv['unit']}, {_ordinal(drv['percentile'])} percentile of "
-                       f"non-flood days) {verb} the signal.")
+        bullets.append(f"{drv['label']}: {drv['value']:g} {drv['unit']}, {_usual(drv['percentile'])}. This {verb} the signal.")
     river = result["river"]
     if river["has_river"]:
         top = max((d for d in days if d["discharge_ratio"] is not None), key=lambda d: d["discharge_ratio"], default=None)
         if top:
-            bullets.append(f"River discharge peaks at {top['discharge_ratio']:.1f}× its recent median on {top['date']}.")
+            bullets.append(f"River flow peaks at {top['discharge_ratio']:.1f}× its recent median on {_d(top['date'])}.")
     else:
         bullets.append("No modelled river here, so the outlook relies on rain and soil moisture only.")
     return _b(head, bullets, [
-        "The percentage ranks how closely conditions match the start of past reported floods. It is not the "
-        "chance that a flood will happen.",
+        "The flood signal (0 to 100) measures how closely conditions match the start of past reported floods. "
+        "It is not the chance that a flood will happen.",
         "Built on ECMWF forecasts: uncertainty grows after day 3."])

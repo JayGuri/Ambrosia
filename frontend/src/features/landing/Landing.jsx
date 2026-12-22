@@ -18,7 +18,7 @@ const useReduced = () => {
 }
 
 const TOOLS = [
-  { t: 'Flood detection', d: 'Compares Sentinel-1 radar from two date windows and outlines newly inundated land, with area, depth class and a confidence rating.' },
+  { t: 'Flood detection', d: 'Compares Sentinel-1 radar from two date windows and outlines newly inundated land, with area, radar signal strength and a confidence rating.' },
   { t: 'Flood forecast', d: 'A 7-day flood outlook for any point: how closely each day matches the onset of past floods, from a model trained on real flood events and scored against simple baselines.' },
   { t: 'District risk', d: 'Ranks sub-districts by hazard, exposure and vulnerability, with the plain-English drivers behind each score.' },
   { t: 'Lifeline access', d: 'Routes from a hub to hospitals, schools and shelters before and during a flood, and flags the ones that are cut off.' },
@@ -82,7 +82,7 @@ export default function Landing() {
           <div className="absolute inset-0 bg-gradient-to-b from-ink/50 via-ink/30 to-ink" />
           <div className="relative">
             <h1 className="display text-[clamp(3.2rem,11vw,9rem)] font-light leading-none tracking-[0.3em] pl-[0.3em]">AMBROSIA</h1>
-            <p className="mx-auto mt-6 max-w-xl text-lg text-ivory/80">Flood intelligence for the people who respond. Pick a place on the globe and see where the water is, where it is heading, and who it cuts off.</p>
+            <p className="mx-auto mt-6 max-w-xl text-lg text-ivory/80">Flood intelligence for the people who respond. Pick a place on the globe and see where the water is, which days ahead look like past floods, and who it would cut off.</p>
             <div className="mt-9 flex flex-wrap justify-center gap-3">
               <LinkButton to={status === 'authed' ? '/app' : '/signup'}>{status === 'authed' ? 'Open workspace' : 'Start free'}</LinkButton>
               <LinkButton to="/methodology" variant="ghost">How it works</LinkButton>

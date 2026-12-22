@@ -115,10 +115,10 @@ def depth_proxy(det: Detection) -> dict:
     """How strongly flooded pixels darkened. A proxy for open-water extent and persistence, not depth in metres."""
     drop = -det.diff[det.flood]
     if drop.size == 0:
-        return {"mean_db_drop": 0.0, "p95_db_drop": 0.0, "category": "shallow"}
+        return {"mean_db_drop": 0.0, "p95_db_drop": 0.0, "category": "weak"}
     mean = float(np.mean(drop))
     return {"mean_db_drop": round(mean, 2), "p95_db_drop": round(float(np.percentile(drop, 95)), 2),
-            "category": "shallow" if mean < 4 else "moderate" if mean < 7 else "deep"}
+            "category": "weak" if mean < 4 else "moderate" if mean < 7 else "strong"}
 
 
 def confidence(det: Detection, scenes_pre: int, scenes_post: int, aoi_valid_frac: float) -> dict:

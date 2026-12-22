@@ -10,7 +10,7 @@ import { toast } from '../../app/toast'
 
 export const TOOLS = ['detection', 'forecast', 'risk', 'lifeline']
 const BLURB = {
-  detection: 'Find flooded land from Sentinel-1 radar by comparing a before and an after window.',
+  detection: 'Find newly flooded land from Sentinel-1 radar by comparing a reference period with the period you want to check.',
   forecast: 'A 7-day flood signal at the place centre from ECMWF forecasts, soil moisture and river discharge.',
   risk: 'Rank the districts inside this place by hazard, exposure and vulnerability.',
   lifeline: 'See which hospitals and schools are cut off by road.',
@@ -112,7 +112,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
           <Select label="Preset" value={f.preset} onChange={(e) => { const pr = DATE_PRESETS.find((x) => x.id === e.target.value); setF({ ...f, preset: pr?.id || 'custom', ...(pr ? presetWindows(pr.len) : {}) }) }}>
             {DATE_PRESETS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}<option value="custom">Custom dates</option>
           </Select>
-          {[['pre', 'Before flood'], ['post', 'After flood']].map(([w, label]) => (
+          {[['pre', 'Reference period (normal conditions)'], ['post', 'Period to check']].map(([w, label]) => (
             <div key={w}>
               <p className="mb-1.5 text-sm text-ivory/80">{label}</p>
               <div className="grid grid-cols-2 gap-2">
@@ -122,7 +122,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
               {errors[w] && <p role="alert" className="mt-1.5 text-xs text-sev-severe">! {errors[w]}</p>}
             </div>
           ))}
-          <p className="text-xs text-faint">Each window must be 6 to 60 days. Radar is cloud-independent but needs scenes in both windows.</p>
+          <p className="text-xs text-faint">Each period must be 6 to 60 days; longer periods combine more radar passes (one every 6 to 12 days) and give cleaner results. For a past flood, choose Custom dates: put the reference period in the dry weeks before it.</p>
         </fieldset>
       )}
 

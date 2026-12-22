@@ -5,7 +5,7 @@ import { analyses } from '../../api/endpoints'
 import { useQuery } from '../../lib/useQuery'
 import { AnalysisError, Button, LevelBadge, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
-import { KIND_LABEL, day, fmt, pct, when } from '../../lib/format'
+import { KIND_LABEL, day, fmt, signal, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
 import { toast } from '../../app/toast'
 import { JobProgress } from '../workspace/ResultPanel'
@@ -32,7 +32,7 @@ function Detection({ a }) {
   const r = a.result
   return (
     <>
-      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Of area" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Permanent water" value={fmt(r.stats.permanent_water_km2)} unit="km²" /><Stat label="Resolution" value={r.stats.resolution_m} unit="m" /><Stat label="Scenes before" value={r.stats.scenes_pre} /><Stat label="Scenes after" value={r.stats.scenes_post} /><Stat label="Threshold" value={fmt(r.stats.threshold_db, 2)} unit="dB" /><Stat label="Depth class" value={r.depth_proxy.category} /></div>
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Newly flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Share of land seen" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Land analysed" value={fmt(r.stats.land_km2 ?? r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Permanent water" value={fmt(r.stats.permanent_water_km2)} unit="km²" /><Stat label="Resolution" value={r.stats.resolution_m} unit="m" /><Stat label="Scenes before" value={r.stats.scenes_pre} /><Stat label="Scenes after" value={r.stats.scenes_post} /><Stat label="Threshold" value={fmt(r.stats.threshold_db, 2)} unit="dB" /><Stat label="Radar drop (not depth)" value={`${fmt(r.depth_proxy.mean_db_drop)} dB`} /></div>
       <div><p className="label mb-2">Before · after · change · flood</p><img src={analyses.fileUrl(a.id, r.panel_file)} alt="Four-panel comparison of radar before, after, change and detected flood" className="w-full border border-hair" /></div>
       <div className="border border-hair p-4"><p className="label">Confidence: {r.confidence.level}</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-mute">{r.confidence.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
         {r.comparison && <p className="mt-3 text-sm">Compared with your earlier detection: {fmt(r.comparison.previous_flood_km2)} km² then, {r.comparison.change_pct > 0 ? '+' : ''}{fmt(r.comparison.change_pct)}% now.</p>}</div>
@@ -47,15 +47,15 @@ function Detection({ a }) {
 }
 function Forecast({ a }) {
   const r = a.result
-  const data = r.days.map((d) => ({ ...d, label: day(d.date), p: +(d.probability * 100).toFixed(1) }))
+  const data = r.days.map((d) => ({ ...d, label: day(d.date), p: Math.round(d.probability * 100) }))
   return (
     <>
-      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Peak flood signal" value={pct(r.peak.probability)} /><Stat label="Peak day" value={day(r.peak.date)} /><Stat label="Model ROC-AUC" value={fmt(r.model.roc_auc, 2)} /><Stat label="River gauge" value={r.river.has_river ? 'Nearby' : 'None'} /></div>
+      <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Highest flood signal" value={signal(r.peak.probability)} /><Stat label="On" value={day(r.peak.date)} /><Stat label="Model ROC-AUC" value={fmt(r.model.roc_auc, 2)} /><Stat label="River gauge" value={r.river.has_river ? 'Nearby' : 'None'} /></div>
       <Chart title="Flood signal and rainfall by day" desc="Bars show rain in millimetres; the line shows how closely each day matches the onset of past reported floods (not the chance of a flood).">
         <ComposedChart data={data}><CartesianGrid stroke="#ffffff10" vertical={false} /><XAxis dataKey="label" {...AX} /><YAxis yAxisId="l" domain={[0, 100]} unit="%" {...AX} /><YAxis yAxisId="r" orientation="right" unit="mm" {...AX} /><Tooltip {...TT} />
-          <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Probability %" stroke="#F2D16D" strokeWidth={2} dot={{ r: 3 }} /></ComposedChart>
+          <Bar yAxisId="r" dataKey="precip_mm" name="Rain mm" fill="#4fb8ff55" /><Line yAxisId="l" dataKey="p" name="Flood signal (0–100)" stroke="#F2D16D" strokeWidth={2} dot={{ r: 3 }} /></ComposedChart>
       </Chart>
-      <Table caption="Daily forecast" head={['Date', 'Flood signal', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), pct(d.probability, 1), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
+      <Table caption="Daily forecast" head={['Date', 'Flood signal', 'Level', 'Rain mm', '72h rain mm', 'Soil moisture', 'Discharge vs. median']} rows={r.days.map((d) => [day(d.date), signal(d.probability), <LevelBadge key={d.date} level={d.level} />, fmt(d.precip_mm), fmt(d.precip_72h_mm), fmt(d.soil_moisture, 2), d.discharge_ratio == null ? '–' : `${fmt(d.discharge_ratio, 2)}×`])} />
       <div><p className="label mb-2">What is driving this</p><Table caption="Forecast drivers" head={['Driver', 'Value', 'Percentile vs. local climate', 'Effect']} rows={r.drivers.map((d) => [d.label, `${fmt(d.value, 2)} ${d.unit}`, `${Math.round(d.percentile)}th`, d.direction === 'up' ? '▲ raises risk' : '▼ lowers risk'])} /></div>
     </>
   )
@@ -64,14 +64,14 @@ function Risk({ a }) {
   const r = a.result
   return (
     <>
-      <p className="text-sm text-mute">Score = {Math.round(r.weights.hazard * 100)}% hazard + {Math.round(r.weights.exposure * 100)}% exposure + {Math.round(r.weights.vulnerability * 100)}% vulnerability, over {r.districts.length} {r.unit_label || 'units'}.</p>
+      <p className="text-sm text-mute">Score = {Math.round(r.weights.hazard * 100)}% hazard + {Math.round(r.weights.exposure * 100)}% exposure + {Math.round(r.weights.vulnerability * 100)}% vulnerability, over {r.districts.length} {r.unit_label || 'units'}.{r.rain_window ? ` Hazard includes forecast rain for ${day(r.rain_window.start)} to ${day(r.rain_window.end)}, worth up to 12 points.` : ''} “Low” means lowest in this area, not safe.</p>
       <Chart title={`Risk score by ${r.unit_label || "district"}`} h={Math.max(240, Math.min(r.districts.length, 20) * 28)} desc="Ranked horizontal bars of district risk score">
         <BarChart data={r.districts.slice(0, 20)} layout="vertical" margin={{ left: 20 }}><CartesianGrid stroke="#ffffff10" horizontal={false} /><XAxis type="number" domain={[0, 100]} {...AX} /><YAxis type="category" dataKey="name" width={110} {...AX} /><Tooltip {...TT} />
           <Bar dataKey="score" name="Score">{r.districts.slice(0, 20).map((d) => <Cell key={d.id} fill={LEVEL_HEX[d.level]} />)}</Bar></BarChart>
       </Chart>
       <Table caption="District risk"
-        head={[cap(r.unit_label || 'district'), 'Score', 'Level', 'Population', 'Low-lying', 'Built-up', ...(r.flood_source ? ['Flooded now'] : []), 'Drivers']}
-        rows={r.districts.map((d) => [d.name, fmt(d.score, 0), <LevelBadge key={d.id} level={d.level} />, fmt(d.population, 0), `${fmt(d.low_lying_pct, 0)}%`, `${fmt(d.built_pct, 0)}%`, ...(r.flood_source ? [`${fmt(d.flooded_pct, 0)}%`] : []), d.drivers.join('; ')])} />
+        head={[cap(r.unit_label || 'district'), 'Score', 'From rain', 'Level', 'Population', 'Low-lying', 'Built-up', ...(r.flood_source ? ['Flooded now'] : []), 'Drivers']}
+        rows={r.districts.map((d) => [d.name, fmt(d.score, 0), d.rain_points == null ? '–' : `+${d.rain_points}`, <LevelBadge key={d.id} level={d.level} />, fmt(d.population, 0), `${fmt(d.low_lying_pct, 0)}%`, `${fmt(d.built_pct, 0)}%`, ...(r.flood_source ? [`${fmt(d.flooded_pct, 0)}%`] : []), d.drivers.join('; ')])} />
     </>
   )
 }

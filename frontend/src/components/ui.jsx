@@ -90,6 +90,10 @@ export function EmptyState({ title, children, action }) {
 /** Severity is conveyed by a label AND a 4-bar signal glyph, never colour alone. */
 export function LevelBadge({ level, className }) {
   if (!level) return <span className="label">No level</span>
+  if (level === 'scenario') return (
+    <span title="A what-if run on a drawn circle, not an observed flood" className={cx('inline-flex items-center rounded-sm border border-dashed px-2 py-0.5 text-xs font-medium', className)}
+      style={{ color: 'rgb(var(--sev-scenario))', borderColor: 'rgb(var(--sev-scenario) / .6)' }}>Scenario</span>
+  )
   const n = levelIndex(level)
   return (
     <span className={cx('inline-flex items-center gap-2 rounded-sm border px-2 py-0.5 text-xs font-medium', className)}

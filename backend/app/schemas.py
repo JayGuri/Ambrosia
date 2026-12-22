@@ -186,3 +186,14 @@ AnalysisIn = Annotated[DetectionIn | ForecastIn | RiskIn | LifelineIn, Field(dis
 
 KIND_TITLES = {"detection": "Flood detection", "forecast": "7-day flood forecast",
                "risk": "District risk", "lifeline": "Lifeline access"}
+
+
+def title_for(kind: str, p: BaseModel) -> str:
+    """Archive titles that tell runs apart: the checked period for detections, the radius for circle scenarios."""
+    name = p.place.name.split(",")[0]
+    if kind == "detection":
+        s, e = p.post.start, p.post.end
+        return f"Flood detection · {name} · {s:%d %b}{f' {s:%Y}' if s.year != e.year else ''} – {e:%d %b %Y}"[:200]
+    if kind == "lifeline" and p.flood.source == "circle":
+        return f"Lifeline scenario · {name} · {p.flood.radius_m / 1000:.1f} km circle"[:200]
+    return f"{KIND_TITLES[kind]} · {name}"[:200]

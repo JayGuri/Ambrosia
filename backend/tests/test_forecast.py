@@ -104,7 +104,8 @@ def test_forecast_without_model_fails_cleanly(authed, monkeypatch, tmp_path):
     assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == before
 
 
-def test_driver_percentiles_read_as_ordinals():
-    from app.services.briefing import _ordinal
-    assert [_ordinal(p) for p in (35, 1, 2, 3, 11, 12, 13, 21, 99.6)] == \
-        ["35th", "1st", "2nd", "3rd", "11th", "12th", "13th", "21st", "100th"]
+def test_forecast_wording_is_a_signal_not_a_chance():
+    from app.services.briefing import _d, _usual, signal
+    assert signal(0.093) == "9/100" and "%" not in signal(0.5)
+    assert _d("2026-12-26") == "Sat 26 Dec 2026"
+    assert [_usual(p).split(" what")[0] for p in (3, 20, 50, 80, 97)] == ["far below", "below", "about", "above", "far above"]

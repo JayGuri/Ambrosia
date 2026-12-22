@@ -11,6 +11,7 @@ score = 100 * (0.5 H + 0.3 E + 0.2 V), each component in [0, 1] on absolute (not
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import math
@@ -120,7 +121,11 @@ def score(m: dict[str, Any], rain_72h: float | None, hospitals: int | None) -> d
         drivers.append(f"{100 * m['pop_low_share']:.0f}% of residents live on low-lying land")
     if hospitals == 0 and m["population"] and m["population"] > 50_000:
         drivers.append("no hospital mapped in OpenStreetMap")
-    return {"score": round(s, 1), "level": level_for(s), "hazard": round(hazard, 3), "exposure": round(exposure, 3),
+    # One rounding, here: every view shows these integers, and structural + rain_points == score.
+    rain_pts = 100 * WEIGHTS["hazard"] * 0.25 * rain
+    total, structural = round(s), round(s - rain_pts)
+    return {"score": total, "level": level_for(total), "structural": structural, "rain_points": total - structural,
+            "hazard": round(hazard, 3), "exposure": round(exposure, 3),
             "vulnerability": round(vulnerability, 3), "drivers": drivers}
 
 
@@ -229,6 +234,9 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     ctx.report("Getting the 3-day rain forecast", 0.8)
     centers = [(u["geometry"].representative_point().y, u["geometry"].representative_point().x) for u in units]
     rains = rain_72h(centers)
+    today = datetime.datetime.now(datetime.UTC).date()
+    rain_window = None if all(r is None for r in rains) else \
+        {"start": today.isoformat(), "end": (today + datetime.timedelta(days=2)).isoformat()}
     if all(r is None for r in rains):
         caveats.append("The rain forecast could not be fetched, so forecast rain is left out of the hazard score.")
     ctx.report("Counting hospitals", 0.88)
@@ -269,8 +277,9 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     ctx.report("Writing results", 0.95)
     result = {"admin_level": admin_level, "unit_label": unit_label, "boundary_source": source,
               "districts_file": "districts.geojson",
-              "districts": districts, "weights": WEIGHTS, **({"flood_source": observed[1]} if observed else {}),
-              "briefing": briefing.risk(briefing.where(params["place"]), unit_label, districts, caveats)}
+              "districts": districts, "weights": WEIGHTS,
+              "rain_window": rain_window, **({"flood_source": observed[1]} if observed else {}),
+              "briefing": briefing.risk(briefing.where(params["place"]), unit_label, districts, caveats, rain_window)}
     files = {"districts.geojson": (json.dumps({"type": "FeatureCollection", "features": feats},
                                               separators=(",", ":")).encode(), "application/geo+json")}
     top = districts[0] if districts else None

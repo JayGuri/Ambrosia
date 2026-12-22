@@ -35,7 +35,7 @@ def test_create_runs_and_persists_result(authed, fake_runner):
     assert r.status_code == 202
     a = r.json()["analysis"]
     assert a["status"] == "succeeded" and a["level"] == "moderate" and a["result"] == {"ok": True}
-    assert a["title"] == "Flood detection · Larkana" and a["place"]["bbox"] == BBOX
+    assert a["title"].startswith("Flood detection · Larkana · ") and a["title"].endswith(" 2022") and a["place"]["bbox"] == BBOX
     f = authed.get(f"/api/analyses/{a['id']}/files/overlay.png")
     assert f.status_code == 200 and f.headers["content-type"] == "image/png"
     assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == 1
@@ -186,6 +186,15 @@ def test_upstream_failures_refund_quota_but_bad_inputs_do_not(authed, monkeypatc
     assert _usage(authed) == 1
     authed.post("/api/analyses", json=detection_payload())
     assert _usage(authed) == 2  # unexpected errors are not refunded: an input could trigger them on purpose
+
+
+def test_refunds_are_capped_per_day(authed, monkeypatch):
+    def down(ctx, params):
+        raise AnalysisError("upstream_unavailable", "Planetary Computer is down.")
+    monkeypatch.setitem(jobs.RUNNERS, "detection", down)
+    for _ in range(jobs.REFUND_CAP + 2):
+        authed.post("/api/analyses", json=detection_payload())
+    assert _usage(authed) == 2  # the first REFUND_CAP outages are free, later ones count
 
 
 def test_active_analyses_are_capped_per_user(authed, fake_runner):

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnalysisError, Button, ErrorState, LevelBadge, LinkButton, Skeleton, Stat } from '../../components/ui'
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
-import { KIND_LABEL, fmt, pct, day } from '../../lib/format'
+import { KIND_LABEL, fmt, signal, day } from '../../lib/format'
 import { LIMITS_KM2, bboxKm2 } from './ToolForms'
 
 export const LAYERS = {
@@ -21,6 +21,8 @@ function useNow(on) {
   useEffect(() => { if (!on) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [on])
   return now
 }
+
+const DROP = { weak: 'Weak', moderate: 'Moderate', strong: 'Strong', shallow: 'Weak', deep: 'Strong' }
 
 export function JobProgress({ a, onRetry, onCancel, reconnecting, lastOk }) {
   const running = a.status === 'queued' || a.status === 'running'
@@ -73,29 +75,39 @@ function Summary({ a, geoState }) {
   if (a.kind === 'detection') return (
     <div className="space-y-4">
       <div className="flex items-center gap-3"><LevelBadge level={r.severity} /><span className="text-xs text-mute">Confidence {r.confidence.level}</span></div>
-      <div className="grid grid-cols-2 gap-4"><Stat label="Flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Of area" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Area" value={fmt(r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Depth class" value={r.depth_proxy.category} /></div>
+      <div className="grid grid-cols-2 gap-4"><Stat label="Newly flooded" value={fmt(r.stats.flood_km2)} unit="km²" /><Stat label="Share of land seen" value={fmt(r.stats.flood_pct)} unit="%" /><Stat label="Land analysed" value={fmt(r.stats.land_km2 ?? r.stats.aoi_km2, 0)} unit="km²" /><Stat label="Radar drop" value={DROP[r.depth_proxy.category] || r.depth_proxy.category} /></div>
+      <p className="text-xs text-mute">Land analysed is the part of the {fmt(r.stats.aoi_km2, 0)} km² place the radar saw in both periods, minus {fmt(r.stats.permanent_water_km2)} km² of permanent rivers and lakes{r.stats.no_radar_km2 > 0.5 ? `; ${fmt(r.stats.no_radar_km2, 0)} km² had no radar coverage` : ''}. Radar drop is how much darker flooded ground turned: a proxy for open, standing water, not a depth.</p>
       {geoState.error && <p role="alert" className="text-xs text-sev-severe">Flood polygons could not load: {geoState.error.message}</p>}
     </div>
   )
   if (a.kind === 'forecast') return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3"><LevelBadge level={r.peak.level} /><span className="text-sm">Peak {pct(r.peak.probability)} on {day(r.peak.date)}</span></div>
+      <div className="flex items-center gap-3"><LevelBadge level={r.peak.level} /><span className="text-sm">Highest flood signal {signal(r.peak.probability)} on {day(r.peak.date)}</span></div>
+      <p className="text-xs text-mute">The signal measures how much the coming days look like the start of past floods. It is not the chance of a flood.</p>
       <Sparkline days={r.days} />
     </div>
   )
   if (a.kind === 'risk') return (
     <div className="space-y-3">
-      <p className="label">Highest risk {r.unit_label || 'districts'}</p>
+      <p className="label">Highest-risk {r.unit_label || 'district'}s</p>
       <ol className="space-y-2">{r.districts.slice(0, 5).map((d) => (
-        <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{d.name}</span><span className="flex shrink-0 items-center gap-2"><span className="font-mono text-xs text-mute">{Math.round(d.score)}</span><LevelBadge level={d.level} /></span></li>
+        <li key={d.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{d.name}</span><span className="flex shrink-0 items-center gap-2"><span className="font-mono text-xs text-mute" title={d.rain_points != null ? `${d.structural} from terrain, history and people + ${d.rain_points} from forecast rain` : undefined}>{Math.round(d.score)}</span><LevelBadge level={d.level} /></span></li>
       ))}</ol>
+      <p className="text-xs text-mute">{r.rain_window ? <>Scores include forecast rain for {day(r.rain_window.start)} to {day(r.rain_window.end)} (up to 12 of 100 points); the rest is terrain, flood history and people. </> : null}“Low” means lowest in this area, not safe.</p>
       {geoState.error && <p role="alert" className="text-xs text-sev-severe">District map could not load: {geoState.error.message}</p>}
     </div>
   )
   const s = r.summary
+  const scenario = r.flood_source === 'circle'
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4"><Stat label="Facilities" value={s.total} /><Stat label="Cut off" value={s.cut_off} /><Stat label="Limited" value={s.limited} /><Stat label="Blocked roads" value={fmt(s.roads_blocked_km)} unit="km" /></div>
+      {scenario && <div className="flex items-center gap-3"><LevelBadge level="scenario" /><span className="text-xs text-mute">What-if: roads in a drawn circle treated as flooded. No flood was observed.</span></div>}
+      <div className="grid grid-cols-2 gap-4"><Stat label="Facilities" value={s.total} /><Stat label={scenario ? 'Would be cut off' : 'Cut off'} value={s.cut_off} /><Stat label={scenario ? 'Would need detour' : 'Need a detour'} value={s.limited} /><Stat label="Roads closed" value={fmt(s.roads_blocked_km)} unit="km" /></div>
+      {s.by_type && Object.keys(s.by_type).length > 1 && (
+        <ul className="space-y-1 text-xs text-mute">{Object.entries(s.by_type).map(([t, v]) => (
+          <li key={t} className="flex justify-between gap-2"><span className="capitalize">{t.replace('_', ' ')}</span><span className="font-mono">{v.cut_off} cut off · {v.limited} detour · {v.total} total</span></li>
+        ))}</ul>
+      )}
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mute">
         {[['#5fa777', 'accessible'], ['#e0be3c', 'limited'], ['#f05258', 'cut off']].map(([c, l]) => (
           <span key={l} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: c }} />{l}</span>

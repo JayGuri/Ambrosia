@@ -21,9 +21,9 @@ export function validateWindows({ pre, post }, today = new Date()) {
   for (const [k, w] of [['pre', pre], ['post', post]]) {
     if (!w.start || !w.end) e[k] = 'Choose a start and end date.'
     else if (w.end < w.start) e[k] = 'End must be after start.'
-    else if (span(w) < 6 || span(w) > 60) e[k] = 'Window must be 6 to 60 days.'
+    else if (span(w) < 6 || span(w) > 60) e[k] = 'Each period must be 6 to 60 days.'
   }
-  if (!e.pre && !e.post && pre.end >= post.start) e.post = 'The after window must start after the before window ends.'
-  if (!e.post && post.end > ymd(today)) e.post = 'The after window cannot end in the future.'
+  if (!e.pre && !e.post && pre.end >= post.start) e.post = 'The period to check must start after the reference period ends.'
+  if (!e.post && post.end > ymd(today)) e.post = 'The period to check cannot end in the future.'
   return e
 }

@@ -75,7 +75,7 @@ def test_levels_confidence_and_depth():
     pre, post = scene()
     zeros = np.zeros_like(pre)
     det = d.detect(pre, post, zeros, zeros)
-    assert d.depth_proxy(det)["category"] == "deep"
+    assert d.depth_proxy(det)["category"] == "strong"
     assert d.confidence(det, 4, 3, 1.0)["level"] == "high"
     assert d.confidence(det, 1, 1, 0.5)["level"] == "low"
     assert d.severity(30, 25) == "severe" and d.severity(3, 1) == "low"
