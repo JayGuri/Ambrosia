@@ -7,6 +7,7 @@ to scale out, replace `submit` with a queue (e.g. RQ/Celery) — runners stay un
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -30,12 +31,21 @@ class JobOutput:
     files: dict[str, tuple[bytes, str]] = field(default_factory=dict)  # name -> (data, content_type)
 
 
+# Soft cap on one analysis. Threads can't be killed, so it is enforced at the next stage report; every network
+# call inside a runner has its own timeout, so a run can't block for long between reports.
+MAX_RUNTIME_S = 15 * 60
+
+
 @dataclass
 class JobContext:
     analysis_id: str
     user_id: str
+    started: float = field(default_factory=time.monotonic)
 
     def report(self, stage: str, progress: float) -> None:
+        if time.monotonic() - self.started > MAX_RUNTIME_S:
+            raise AnalysisError("timeout", "This analysis took too long, usually because a data provider is slow. "
+                                           "Please try again later.")
         with session_scope() as db:
             db.execute(update(Analysis).where(Analysis.id == self.analysis_id)
                        .values(stage=stage[:120], progress=max(0.0, min(1.0, progress))))

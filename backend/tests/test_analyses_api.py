@@ -124,3 +124,10 @@ def test_deleting_analyses_does_not_refund_quota(authed, fake_runner):
         authed.delete(f"/api/analyses/{aid}")
     assert authed.post("/api/analyses", json=detection_payload()).status_code == 429
     assert authed.get("/api/auth/me").json()["user"]["usage"]["analyses_today"] == 10
+
+
+def test_runs_past_the_deadline_fail_at_their_next_stage(authed, fake_runner, monkeypatch):
+    monkeypatch.setattr(jobs, "MAX_RUNTIME_S", -1)  # every stage report is already past the deadline
+    a = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]
+    assert a["status"] == "failed" and a["error"]["code"] == "timeout"
+    assert not fake_runner  # stopped at its first report, before finishing
