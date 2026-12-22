@@ -167,3 +167,35 @@ def test_lifeline_bullets_singular_and_truncation():
     bullets = briefing.lifeline("in X", s, fac, ["hospital"], [])["bullets"]
     assert "5 facilities stand inside the flood area: H0, H1, H2, Lotus Hospital and Icu…" in bullets
     assert "1 more is on dry ground but every road to it crosses water: St. Mary Pvt. Ltd." in bullets
+
+
+def test_overpass_keeps_cycling_mirrors_within_its_budget(monkeypatch):
+    """All mirrors failing in a burst must not end the query while budget remains (R1 reviewer saw 3×502 in 13 s)."""
+    from app.services import osm
+    from app.services.http import UpstreamError
+
+    clock = [0.0]
+    monkeypatch.setattr(osm.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(osm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    calls = []
+
+    def flaky(method, url, **kw):
+        calls.append(url)
+        clock[0] += 2
+        if len(calls) < 8:
+            raise UpstreamError("OpenStreetMap", "502")
+        return {"elements": [1]}
+
+    monkeypatch.setattr(osm, "request_json", flaky)
+    assert osm.overpass("q", budget=150) == {"elements": [1]}
+    assert len(calls) == 8  # third pass, after pauses of 4 s and 8 s
+
+    def down(method, url, **kw):
+        clock[0] += 2
+        raise UpstreamError("OpenStreetMap", "502")
+
+    clock[0] = 0.0
+    monkeypatch.setattr(osm, "request_json", down)
+    with pytest.raises(UpstreamError):
+        osm.overpass("q", budget=60)
+    assert clock[0] <= 60

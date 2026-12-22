@@ -1,0 +1,19 @@
+# Any always-on VM (e.g. Oracle Cloud Always Free): the app and Postgres from ../../docker-compose.yml behind Caddy,
+# which gets and renews the HTTPS certificate. Point the domain's A record at the VM and open ports 80 and 443, then:
+#   DOMAIN=ambrosia.example.org JWT_SECRET=$(openssl rand -base64 48) POSTGRES_PASSWORD=$(openssl rand -hex 24) \
+#     docker compose -f docker-compose.yml -f deploy/vm/compose.caddy.yml up -d --build
+services:
+  app:
+    ports: !reset []   # only Caddy is reachable from outside
+    environment:
+      FRONTEND_URL: https://${DOMAIN:?set DOMAIN to the public hostname}
+      FORWARDED_ALLOW_IPS: "*"   # the app port is private to this network, so every request comes through Caddy
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:8000
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["caddy:/data"]
+    depends_on: [app]
+    restart: unless-stopped
+volumes:
+  caddy:

@@ -1,0 +1,39 @@
+# Render Blueprint: one free Docker web service. The database is Neon's free Postgres (Render's free Postgres
+# is deleted after 30 days). Render > New > Blueprint, pick this repo, then fill in the values marked sync: false.
+services:
+  - type: web
+    name: ambrosia
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ENV
+        value: prod
+      - key: JWT_SECRET
+        generateValue: true
+      # Neon > Connection details > the pooled connection string (postgresql://...?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      # The public address people use, e.g. https://ambrosia.onrender.com. Used for CORS, emails, OG tags, sitemap.
+      - key: FRONTEND_URL
+        sync: false
+      # 512 MB holds one detection at a time; further jobs wait in the queue.
+      - key: JOB_WORKERS
+        value: "1"
+      # Every request reaches the container through Render's proxy, so trust its X-Forwarded-For for per-IP limits.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Optional. Render passes environment variables to the Docker build as build args.
+      - key: VITE_CESIUM_TOKEN
+        sync: false
+      # Optional: password-reset emails (any SMTP provider's free tier works; see backend/.env.example).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false

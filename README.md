@@ -62,6 +62,16 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 
 `ml/train.py` writes `ml/artifacts/forecast_model.joblib` and `model_card.json` (served at `/api/forecast/model` and on the Methodology page). Building the dataset makes thousands of Open-Meteo calls and respects the free tier (≈ 4,500 units/hour, 10,000/day); the 1,400-event build used about 30,000 units over several days and resumes where it stopped.
 
+## Deploy for free
+
+**Render + Neon** (no server to look after; sleeps after 15 idle minutes and takes about a minute to wake):
+
+1. Create a free Postgres database at [neon.tech](https://neon.tech) and copy its pooled connection string.
+2. In Render choose **New > Blueprint**, pick this repository, and fill in `DATABASE_URL` (the Neon string) and `FRONTEND_URL` (the `https://….onrender.com` address Render shows). `render.yaml` sets everything else; migrations run on start.
+3. Optional: SMTP settings for password-reset emails, Google sign-in keys.
+
+**Any always-on VM** (e.g. Oracle Cloud Always Free; nothing sleeps, more CPU for detections): install Docker, point a domain at the VM, open ports 80 and 443, and run the command at the top of [`deploy/vm/compose.caddy.yml`](deploy/vm/compose.caddy.yml). Caddy handles HTTPS.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -69,11 +79,12 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 | `ENV` | `dev` | `prod`: secure cookies, HSTS, `JWT_SECRET` required (≥ 32 chars) |
 | `JWT_SECRET` | ephemeral in dev | Session signing key |
 | `DATABASE_URL` | SQLite in `backend/data` | e.g. `postgresql+psycopg://user:pass@host:5432/ambrosia` |
-| `FRONTEND_URL` | `http://localhost:5173` | CORS origin and OAuth redirects |
+| `FRONTEND_URL` | `http://localhost:5173` | Public address: CORS, OAuth redirects, email links, OG tags, sitemap |
 | `JOB_WORKERS` | `2` | Concurrent analyses per process |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | — | Google sign-in (button hidden when unset) |
 | `RAZORPAY_KEY_ID` / `_SECRET` | — | Paid plans (pricing shows "not configured" when unset) |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Docker: reverse-proxy address, so login limits see real client IPs |
+| `SMTP_HOST` / `_PORT` / `_USER` / `_PASSWORD`, `MAIL_FROM` | — | Password-reset emails (the link is hidden when unset) |
 | `VITE_CESIUM_TOKEN` (build) | — | Cesium ion imagery; without it the globe uses keyless CARTO tiles |
 
 ## Tests

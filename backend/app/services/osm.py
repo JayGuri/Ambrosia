@@ -20,29 +20,32 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
 
 
 def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, Any]:
-    """Run an Overpass QL query, trying each public mirror in turn, within `budget` seconds overall so a hung
-    mirror can't stall a user's analysis for minutes. Responses are cached on disk."""
+    """Run an Overpass QL query, cycling through the public mirrors until one answers or `budget` seconds pass.
+
+    The mirrors fail in bursts (all three can return 502 within seconds), so after each full pass we wait a little
+    longer before the next one instead of giving up early. Responses are cached on disk."""
     cache = get_settings().http_cache / "overpass"
     deadline = time.monotonic() + budget
     last: Exception | None = None
-    for attempt, url in enumerate(MIRRORS * 2):  # public mirrors 502 in bursts; a second pass usually succeeds
-        remaining = deadline - time.monotonic()
-        if remaining < 5:
-            break
-        if attempt == len(MIRRORS):
-            time.sleep(4)
-        try:
-            out = request_json("POST", url, service="OpenStreetMap", data={"data": query}, cache_dir=cache,
-                               retries=0, timeout=min(timeout, remaining))
-        except (UpstreamError, ValueError) as exc:  # ValueError: mirror returned an HTML error page
-            log.info("overpass mirror %s failed: %s", url, exc)
-            last = exc
-            continue
-        if out.get("remark") and "runtime error" in out["remark"]:
-            last = UpstreamError("OpenStreetMap", out["remark"][:160])
-            continue
-        return out
-    raise last if isinstance(last, UpstreamError) else UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
+    pause = 4.0
+    while True:
+        for url in MIRRORS:
+            remaining = deadline - time.monotonic()
+            if remaining < 5:
+                raise last if isinstance(last, UpstreamError) else UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
+            try:
+                out = request_json("POST", url, service="OpenStreetMap", data={"data": query}, cache_dir=cache,
+                                   retries=0, timeout=min(timeout, remaining))
+            except (UpstreamError, ValueError) as exc:  # ValueError: mirror returned an HTML error page
+                log.info("overpass mirror %s failed: %s", url, exc)
+                last = exc
+                continue
+            if out.get("remark") and "runtime error" in out["remark"]:
+                last = UpstreamError("OpenStreetMap", out["remark"][:160])
+                continue
+            return out
+        time.sleep(max(0.0, min(pause, deadline - time.monotonic() - 5)))
+        pause = min(pause * 2, 30)
 
 
 def _bb(bbox: list[float]) -> str:

@@ -119,7 +119,7 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
-      <div role="tablist" aria-label="Analysis type" onKeyDown={onTabKeys} aria-label="Analysis type" className="grid grid-cols-2 gap-1">
+      <div role="tablist" aria-label="Analysis type" onKeyDown={onTabKeys} className="grid grid-cols-2 gap-1">
         {TOOLS.map((t) => (
           <button type="button" key={t} role="tab" id={`tool-${t}`} aria-controls="tool-panel" tabIndex={kind === t ? 0 : -1} aria-selected={kind === t} onClick={() => { setKind(t); setErrors({}) }}
             className={`min-h-[44px] border px-2 text-sm transition-colors ${kind === t ? 'border-gold bg-gold/10 text-gold' : 'border-hair text-mute hover:text-ivory'}`}>{KIND_LABEL[t]}</button>
