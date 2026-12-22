@@ -5,6 +5,7 @@ services:
     name: ambrosia
     runtime: docker
     plan: free
+    region: singapore  # same region as the Neon database; cannot be changed after the service is created
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
