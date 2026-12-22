@@ -207,3 +207,25 @@ def test_language_header_is_sanitised():
     assert language("ur-PK,ur;q=0.9,en-US;q=0.8") == "ur-PK,ur,en-US,en"
     assert language(None) == "en"
     assert language("x" * 50 + ',"><script>') == "en"
+
+
+def test_spa_is_served_with_a_content_security_policy(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    from app.main import create_app
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text('<div id="root"></div>')
+    (tmp_path / "assets" / "app.js").write_text("1")
+    monkeypatch.setattr(get_settings(), "static_dir", tmp_path)
+    with TestClient(create_app()) as c:
+        page = c.get("/app/analyses/x")  # client route: falls back to the shell
+        csp = page.headers["content-security-policy"]
+        assert page.status_code == 200 and 'id="root"' in page.text
+        for part in ("default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "basemaps.cartocdn.com",
+                     "api.cesium.com", "worker-src 'self' blob:"):
+            assert part in csp, part
+        script_src = next(d for d in csp.split("; ") if d.startswith("script-src"))
+        assert "'unsafe-inline'" not in script_src  # injected <script> or on*= handlers never run
+        assert "content-security-policy" in c.get("/assets/app.js").headers
+        assert "content-security-policy" not in c.get("/api/health").headers  # /api/docs loads Swagger from a CDN

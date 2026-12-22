@@ -86,6 +86,29 @@ class BodyLimit:
             {"type": "http"}, None, send)
 
 
+# Everything the SPA loads: keyless CARTO basemaps, Cesium ion and its Bing imagery (when a token is set), Google
+# Fonts, Razorpay Checkout. Cesium decodes with WebAssembly in blob workers ('wasm-unsafe-eval', blob: workers).
+# ponytail: 'unsafe-eval' is needed by Knockout inside Cesium's Viewer widgets ((0,eval)("this") at load, bindings via
+# new Function); verified in a browser. Upgrade path: CesiumWidget + named @cesium/engine imports, then drop it.
+# Inline scripts stay blocked, which is what stops injected markup from running. Inline styles are allowed.
+# Scheme-less tile hosts follow the page scheme: Cesium asks Bing for http tiles on an http page, https on https.
+_TILES = "https://*.basemaps.cartocdn.com https://api.cesium.com https://assets.ion.cesium.com *.virtualearth.net"
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' https://checkout.razorpay.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    f"img-src 'self' data: blob: {_TILES}",
+    f"connect-src 'self' blob: {_TILES} https://api.razorpay.com https://lumberjack.razorpay.com",
+    "worker-src 'self' blob:",
+    "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+])
+
+
 def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="AMBROSIA API", version=VERSION, lifespan=lifespan,
@@ -107,6 +130,8 @@ def create_app() -> FastAPI:
         response.headers["X-Frame-Options"] = "DENY"
         if s.env == "prod":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if not request.url.path.startswith("/api"):  # the app shell and its assets; /api/docs uses a CDN
+            response.headers["Content-Security-Policy"] = CSP
         if request.url.path.startswith("/api") and request.url.path != "/api/health":
             log.info("%s %s %s %.0fms rid=%s", request.method, request.url.path, response.status_code, ms, rid)
         return response
