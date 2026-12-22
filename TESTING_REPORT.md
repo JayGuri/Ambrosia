@@ -1,0 +1,70 @@
+# Testing report
+
+State on 22 December 2026, branch `revival` at `bceca1f`.
+
+## Automated
+
+| Suite | Command | Result |
+|---|---|---|
+| Backend lint | `cd backend && ruff check .` | clean |
+| Backend tests | `cd backend && pytest -q` | **83 passed**, 1 `live` deselected |
+| Backend coverage | `pytest --cov=app` | **83 %** of `app/`; **90 %** excluding the live-network adapters (`http`, `osm`, `pc`, `places`: 24–38 %, exercised by live runs) |
+| Live detection | `pytest -q -m live` | `test_live_sindh_2022` passes against Planetary Computer |
+| Frontend lint | `npm run lint` | clean |
+| Frontend tests | `npm test` | **21 passed** (API client, guard, session, validation, area limits, outline handoff) |
+| Frontend build | `npm run build` | passes |
+| Dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
+| E2E smoke | `npm run e2e` | 4 specs: landing, inline login validation, guard redirect, 404 |
+
+Offline tests use synthetic rasters and graphs with known answers. Some examples:
+- a planted flood rectangle must be found in the right place and at the right size;
+- permanent water and steep slopes must be excluded;
+- speckle must be removed;
+- NaN regions must be reported as invalid, not flooded.
+
+Network adapters are monkeypatched; nothing in the default suite touches the internet.
+
+Notable regression tests:
+- `test_load_network_errors_instead_of_hanging`: the OSMnx hang.
+- `test_default_hub_moves_to_dry_ground`: the default hub was always flooded.
+- `test_forecast_without_model_fails_cleanly`: a 503 with no quota spent.
+- `test_verify_is_one_time_and_bad_signature_cannot_reset`.
+- `test_deleting_analyses_does_not_refund_quota`.
+- `test_paid_plans_jump_the_queue`.
+- `test_runs_past_the_deadline_fail_at_their_next_stage`.
+- `test_restart_fails_running_jobs_and_resumes_queued_ones`.
+- `test_spa_is_served_with_a_content_security_policy`.
+
+## Live verification
+
+Run in a browser (Playwright) against the dev and production builds, with real data:
+
+| Check | Result |
+|---|---|
+| Detection, Larkana District, 2022 | 1,121.6 km² newly flooded (23.1 % of observed land), severe, high confidence; Otsu split −3.17 dB |
+| Detection control | Smaller Larkana box: 369 km² in 2022, 0.07 km² in the dry 2021 season (level none) |
+| Risk, Kolhapur District (outline) | 12 talukas from geoBoundaries; Shirol first |
+| Risk, Larkana District, with the 2022 detection | Flooded now: Gambat 54 %, Larkana 24 %; report table and chart show the column |
+| Lifeline, Vashi, default circle | 48 facilities: 20 accessible, 3 limited, 25 cut off; 61 km of road closed; hub moved 1.1 km to dry road and marked on the globe |
+| Lifeline from a deep-linked detection | Place and outline carried over |
+| Forecast without a model | Inline "model unavailable" message on the form, quota unchanged |
+| Restart of the backend while signed in | "Can't be reached" with retry, no sign-out |
+| Production build with CSP (landing, signup, workspace with ion imagery, report, PDF export) | 0 console messages |
+| Docker image | Health (db ok), SPA root and deep link 200, signup 201, HSTS and X-Frame-Options present, runs as uid 10001 |
+| Compose with Postgres 17 | Migrations to head, signup writes a row, lifeline succeeds (51 s on a cold cache), 187 KB GeoJSON served |
+| Layout | Checked at 390 px and desktop widths; result framing adapts to the panel |
+
+## Not verified
+
+- **Forecast against a trained model, live.** The training set is still being built.
+- **CI.** It has never run, because nothing has been pushed.
+- **768 px.** No route-by-route walk at this width.
+- **Lighthouse scores.** Not measured.
+- **A live E2E journey spec.** The journey was walked by hand, not scripted.
+- **Google OAuth and Razorpay checkout against real accounts.** The disabled paths and signature logic are tested; the live providers are not.
+
+## Known limitations surfaced by testing
+
+- **Overpass mirrors.** They are slow or refuse requests at times. Analyses then fail with `upstream_unavailable` and a retry, rather than hanging.
+- **Flat floodplains.** On very flat ground (Indus plain) the low-lying share saturates at 100 % in every unit, so hazard is then separated by recurrence and rain alone.
+- **Facility labels.** They appear only below 4.5 km camera height, to keep dense cities readable.
