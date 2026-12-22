@@ -58,7 +58,9 @@ class JobContext:
 
 
 # Failures the user did not cause give back their quota slot; bad inputs (no scenes, no roads, hub in the water) do not.
-REFUNDED = {"upstream_unavailable", "timeout", "interrupted", "internal", "unsupported"}
+# Refund only failures nobody can trigger on purpose: a provider outage, a server restart, a missing runner.
+# Timeouts and unexpected errors can follow from the input (a huge or odd area), so they still count.
+REFUNDED = {"upstream_unavailable", "interrupted", "unsupported"}
 
 
 class Cancelled(AnalysisError):

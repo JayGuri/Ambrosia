@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Response
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app import (
@@ -20,6 +20,7 @@ from app.schemas import KIND_TITLES, AnalysisIn
 from app.security import claim_quota, current_user, daily_limit, effective_plan, refund_quota
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
+MAX_ACTIVE = 3  # per user; bounds what one account can hold in the shared queue
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -52,6 +53,11 @@ def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user
     if req.kind == "forecast" and not predict.MODEL_PATH.exists():
         # Known before queuing: refuse without creating a doomed job or spending the user's quota.
         raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")
+    active = db.scalar(select(func.count()).select_from(Analysis).where(
+        Analysis.user_id == user.id, Analysis.status.in_(("queued", "running"))))
+    if active >= MAX_ACTIVE:
+        raise ApiError(429, "too_many_active", f"You already have {active} analyses in progress. "
+                       "Wait for one to finish or cancel it.")
     limit = daily_limit(user)
     if not claim_quota(db, user):
         raise ApiError(429, "quota_exceeded",

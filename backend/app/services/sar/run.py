@@ -131,7 +131,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     area = np.broadcast_to(px_km2, det.flood.shape)
     aoi_km2 = float(area[inside].sum())
     valid_km2 = float(area[det.valid].sum())
-    if valid_km2 < 0.05 * aoi_km2:
+    if aoi_km2 <= 0 or valid_km2 < 0.05 * aoi_km2:
         raise AnalysisError("no_coverage", "The radar scenes found barely overlap this area. Try different dates.")
     flood_km2 = float(area[det.flood].sum())
     perm_km2 = float(area[det.permanent].sum())

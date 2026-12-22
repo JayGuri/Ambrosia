@@ -173,7 +173,8 @@ def _usage(client) -> int:
 
 def test_upstream_failures_refund_quota_but_bad_inputs_do_not(authed, monkeypatch):
     errors = iter([AnalysisError("upstream_unavailable", "Planetary Computer is down."),
-                   AnalysisError("no_scenes", "No scenes cover this area.")])
+                   AnalysisError("no_scenes", "No scenes cover this area."),
+                   RuntimeError("a crash the input may have caused")])
 
     def boom(ctx, params):
         raise next(errors)
@@ -183,6 +184,21 @@ def test_upstream_failures_refund_quota_but_bad_inputs_do_not(authed, monkeypatc
     assert _usage(authed) == 0  # the provider failed, not the user
     authed.post("/api/analyses", json=detection_payload())
     assert _usage(authed) == 1
+    authed.post("/api/analyses", json=detection_payload())
+    assert _usage(authed) == 2  # unexpected errors are not refunded: an input could trigger them on purpose
+
+
+def test_active_analyses_are_capped_per_user(authed, fake_runner):
+    from app.db import session_scope
+    from app.models import Analysis
+    from app.routers.analyses import MAX_ACTIVE
+    for _ in range(MAX_ACTIVE):
+        aid = authed.post("/api/analyses", json=detection_payload()).json()["analysis"]["id"]
+        with session_scope() as db:
+            db.get(Analysis, aid).status = "queued"
+    r = authed.post("/api/analyses", json=detection_payload())
+    assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_active"
+    assert _usage(authed) == MAX_ACTIVE  # the refused request spent nothing
 
 
 def test_restart_refunds_interrupted_jobs(authed, fake_runner):
