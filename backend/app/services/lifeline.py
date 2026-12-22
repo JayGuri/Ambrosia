@@ -11,7 +11,9 @@ import logging
 from typing import Any
 
 import networkx as nx
+import numpy as np
 import osmnx as ox
+import shapely
 from pyproj import CRS, Transformer
 from shapely.geometry import LineString, Point, box, mapping, shape
 from shapely.ops import transform, unary_union
@@ -97,6 +99,27 @@ def blocked_edges(G: nx.MultiDiGraph, flood: Any) -> list[tuple[int, int, int]]:
     return [tuple(edges.index[i]) for i in hits]
 
 
+def _km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    kx = 111.32 * np.cos(np.radians((lat1 + lat2) / 2))
+    return float(np.hypot((lon2 - lon1) * kx, (lat2 - lat1) * 110.57))
+
+
+def dry_hub(crisis: nx.MultiDiGraph, flood, lon: float, lat: float):
+    """Node nearest (lon, lat) that is outside the flood and on the largest road component left once flooded roads
+    close, so routes from it reach the most of the network. None when nothing dry remains."""
+    if not crisis.number_of_nodes():
+        return None
+    comp = list(max(nx.weakly_connected_components(crisis), key=len))
+    xs = np.array([crisis.nodes[n]["x"] for n in comp])
+    ys = np.array([crisis.nodes[n]["y"] for n in comp])
+    dry = ~shapely.contains_xy(flood, xs, ys)
+    if not dry.any():
+        return None
+    d = np.hypot((xs - lon) * np.cos(np.radians(lat)), ys - lat)
+    d[~dry] = np.inf
+    return comp[int(np.argmin(d))]
+
+
 def path_line(G: nx.MultiDiGraph, path: list[int]) -> list[list[float]]:
     coords: list[list[float]] = []
     for u, v in zip(path[:-1], path[1:], strict=True):
@@ -162,16 +185,26 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     if not facilities:
         raise AnalysisError("no_facilities", "OpenStreetMap lists none of the selected facility types here.")
 
+    defaulted = not params.get("hub")
     hub_in = params.get("hub") or {"lat": (bbox[1] + bbox[3]) / 2, "lon": (bbox[0] + bbox[2]) / 2}
     hub = ox.distance.nearest_nodes(G, X=hub_in["lon"], Y=hub_in["lat"])
     hub_pt = Point(G.nodes[hub]["x"], G.nodes[hub]["y"])
 
     ctx.report("Closing flooded roads", 0.45)
     blocked = blocked_edges(G, flood)
-    if flood.contains(hub_pt):
-        raise AnalysisError("hub_flooded", "The starting point is inside the flood area. Choose a hub on dry ground.")
     crisis = G.copy()
     crisis.remove_edges_from(blocked)
+    moved_km = 0.0
+    if flood.contains(hub_pt):
+        if not defaulted:
+            raise AnalysisError("hub_flooded", "The starting point is inside the flood area. Choose a hub on dry ground.")
+        # The place centre is flooded (always so for a circle at the centre): start from the nearest dry road instead.
+        hub = dry_hub(crisis, flood, hub_in["lon"], hub_in["lat"])
+        if hub is None:
+            raise AnalysisError("hub_flooded", "The flood covers the whole road network here, so no dry starting point exists.")
+        hub_pt = Point(G.nodes[hub]["x"], G.nodes[hub]["y"])
+        moved_km = _km(hub_in["lon"], hub_in["lat"], hub_pt.x, hub_pt.y)
+        caveats.append(f"The place centre is flooded, so routes start from the nearest dry road, {moved_km:.1f} km away.")
     seen_pairs, blocked_m, blocked_feats = set(), 0.0, []
     for u, v, k in blocked:
         data = G.edges[u, v, k]
@@ -223,11 +256,13 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
                          "properties": {"layer": "facility", "id": r["id"], "name": r["name"], "type": r["type"],
                                         "status": r["status"]}})
     features = [{"type": "Feature", "geometry": mapping(flood), "properties": {"layer": "flood"}}] + blocked_feats + features
+    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [hub_pt.x, hub_pt.y]},
+                     "properties": {"layer": "hub", "name": "Routes start here"}})
 
     summary = {"total": len(results), **{s: sum(r["status"] == s for r in results)
                                           for s in ("accessible", "limited", "cut_off")},
                "roads_blocked_km": round(float(blocked_m) / 1000, 2)}
-    hub_out = {"lat": round(hub_pt.y, 6), "lon": round(hub_pt.x, 6), "snapped": True}
+    hub_out = {"lat": round(hub_pt.y, 6), "lon": round(hub_pt.x, 6), "snapped": True, "moved_km": round(moved_km, 2)}
     result = {"hub": hub_out, "summary": summary, "facilities": results, "layers_file": "lifeline.geojson",
               "flood_source": fl["source"],
               "briefing": briefing.lifeline(briefing.where(params["place"]), summary, results, params["facility_types"],

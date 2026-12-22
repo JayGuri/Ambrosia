@@ -27,3 +27,15 @@ describe('validate area limits', () => {
     expect(validate('risk', big, {}).place).toBeUndefined()
   })
 })
+
+describe('lifeline flood circle', () => {
+  const vashi = { name: 'Vashi', lat: 19.0758, lon: 72.9952, bbox: [72.975236, 19.055784, 73.015236, 19.095784] }
+  it('defaults to a quarter of the shorter side and rejects circles that cover the whole place', async () => {
+    const { defaultRadius, validate } = await import('./ToolForms')
+    expect(defaultRadius(vashi.bbox)).toBe(1100)
+    expect(defaultRadius([0, 0, 0.0001, 0.0001])).toBe(100)
+    const f = { source: 'circle', types: ['hospital'] }
+    expect(validate('lifeline', vashi, { ...f, radius: 3100 }).radius).toMatch(/covers all of Vashi/)
+    expect(validate('lifeline', vashi, { ...f, radius: 1100 }).radius).toBeUndefined()
+  })
+})

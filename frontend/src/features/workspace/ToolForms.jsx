@@ -18,6 +18,10 @@ const FACILITIES = [['hospital', 'Hospitals'], ['clinic', 'Clinics'], ['school',
 // Mirrors backend LIMITS_KM2 and bbox_area_km2 (schemas.py): the server limits on the bounding box, not the outline.
 export const LIMITS_KM2 = { detection: 25000, risk: 400000, lifeline: 3600 }
 export const bboxKm2 = ([w, s, e, n]) => Math.abs(e - w) * 111.32 * Math.abs(n - s) * 111.32 * Math.cos(((s + n) / 2) * Math.PI / 180)
+// Sides of the place box in metres, and a default flood circle a quarter of the shorter side (a fixed 3 km
+// swallowed whole neighbourhoods, leaving no dry road to route from).
+const sidesM = ([w, s, e, n]) => [Math.abs(e - w) * 111320 * Math.cos(((s + n) / 2) * Math.PI / 180), Math.abs(n - s) * 110570]
+export const defaultRadius = (bbox) => Math.min(20000, Math.max(100, Math.round(Math.min(...sidesM(bbox)) / 4 / 100) * 100))
 const LABEL = { detection: "Detection", risk: "District risk", lifeline: "Lifeline" }
 
 export function buildParams(kind, place, f) {
@@ -47,6 +51,7 @@ export function validate(kind, place, f) {
   if (kind === 'lifeline') {
     if (f.source === 'detection' && !f.detectionId) e.detectionId = 'Choose one of your succeeded detections.'
     if (f.source === 'circle' && !(f.radius >= 100 && f.radius <= 20000)) e.radius = 'Radius must be 100 to 20,000 m.'
+    else if (f.source === 'circle' && place.bbox && f.radius >= Math.hypot(...sidesM(place.bbox)) / 2) e.radius = `This circle covers all of ${place.name}, leaving no dry roads to compare. Try about ${defaultRadius(place.bbox).toLocaleString()} m.`
     if (!f.types.length) e.types = 'Select at least one facility type.'
   }
   return e
@@ -57,6 +62,7 @@ export default function ToolForm({ place, onSubmitted, initial }) {
   const p30 = useMemo(() => presetWindows(30), [])
   const [f, setF] = useState({ preset: '30', ...p30, source: 'circle', radius: 3000, detectionId: initial?.detectionId || '', types: ['hospital', 'school'] })
   const [errors, setErrors] = useState({})
+  useEffect(() => { if (place?.bbox) setF((x) => ({ ...x, radius: defaultRadius(place.bbox) })) }, [place?.bbox?.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (initial?.kind) { setKind(initial.kind); setF((x) => ({ ...x, source: 'detection', detectionId: initial.detectionId })) } }, [initial])
   const dets = useQuery(() => (kind === 'lifeline' ? analyses.list({ kind: 'detection', status: 'succeeded', limit: 50 }) : Promise.resolve(null)), [kind])

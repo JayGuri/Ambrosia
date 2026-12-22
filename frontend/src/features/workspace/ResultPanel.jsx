@@ -70,7 +70,12 @@ function Summary({ a, geoState }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4"><Stat label="Facilities" value={s.total} /><Stat label="Cut off" value={s.cut_off} /><Stat label="Limited" value={s.limited} /><Stat label="Blocked roads" value={fmt(s.roads_blocked_km)} unit="km" /></div>
-      <p className="text-xs text-mute">Pin status: ✓ accessible · ! limited · ✕ cut off</p>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mute">
+        {[['#5fa777', 'accessible'], ['#e0be3c', 'limited'], ['#f05258', 'cut off']].map(([c, l]) => (
+          <span key={l} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full" style={{ background: c }} />{l}</span>
+        ))}
+        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#F2D16D]" />route start</span>
+      </p>
       {geoState.error && <p role="alert" className="text-xs text-sev-severe">Route layers could not load: {geoState.error.message}</p>}
     </div>
   )

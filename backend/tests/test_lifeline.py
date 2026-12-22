@@ -72,7 +72,7 @@ def test_lifeline_end_to_end(authed, grid_world):
     assert (s["total"], s["accessible"], s["limited"], s["cut_off"]) == (3, 1, 1, 1) and s["roads_blocked_km"] > 0
     gj = json.loads(authed.get(f"/api/analyses/{a['id']}/files/lifeline.geojson").content)
     layers = {f["properties"]["layer"] for f in gj["features"]}
-    assert layers == {"flood", "blocked_road", "route_baseline", "route_crisis", "facility"}
+    assert layers == {"flood", "blocked_road", "route_baseline", "route_crisis", "facility", "hub"}
     fac = [f["properties"] for f in gj["features"] if f["properties"]["layer"] == "facility"]
     assert all({"id", "name", "status"} <= set(p) for p in fac)
 
@@ -81,6 +81,17 @@ def test_hub_inside_flood_fails(authed, grid_world):
     flood = {"source": "circle", "lat": 19.0, "lon": 73.003, "radius_m": 300}
     a = authed.post("/api/analyses", json=payload(flood)).json()["analysis"]
     assert a["status"] == "failed" and a["error"]["code"] == "hub_flooded"
+
+
+def test_default_hub_moves_to_dry_ground(authed, grid_world):
+    # No hub given and the flood sits on the place centre: start from the nearest dry, connected road instead.
+    p = payload({"source": "circle", "lat": 19.003, "lon": 73.003, "radius_m": 150})
+    del p["params"]["hub"]
+    a = authed.post("/api/analyses", json=p).json()["analysis"]
+    assert a["status"] == "succeeded", a.get("error")
+    hub = a["result"]["hub"]
+    assert hub["moved_km"] > 0.1
+    assert any("nearest dry road" in c for c in a["result"]["briefing"]["caveats"])
 
 
 def test_detection_flood_source_must_be_owned(client, grid_world):

@@ -111,11 +111,16 @@ export default function GlobeStage({ place, analysis, geo, vis, onError }) {
           e.polyline.width = layer === 'blocked_road' ? 5 : 4
           e.polyline.material = layer === 'blocked_road' ? C('#f05258')
             : layer === 'route_baseline' ? new Cesium.PolylineDashMaterialProperty({ color: C('#a0aab8'), dashLength: 14 }) : C('#F2D16D')
+        } else if (layer === 'hub') {
+          e.billboard = undefined
+          e.point = { pixelSize: 16, color: C('#07090e'), outlineColor: C('#F2D16D'), outlineWidth: 4, disableDepthTestDistance: Number.POSITIVE_INFINITY }
+          e.label = { text: 'Routes start here', font: '12px DM Sans', fillColor: C('#F2D16D'), pixelOffset: new Cesium.Cartesian2(0, -22), showBackground: true, backgroundColor: C('#07090e', 0.85), scale: 0.9, disableDepthTestDistance: Number.POSITIVE_INFINITY }
         } else if (layer === 'facility') {
           const st = prop(e, 'status') || statusById.get(String(prop(e, 'id'))) || 'limited'
           e.billboard = undefined
           e.point = { pixelSize: 13, color: C(STATUS_HEX[st]), outlineColor: C('#07090e'), outlineWidth: 3, disableDepthTestDistance: Number.POSITIVE_INFINITY }
-          e.label = { text: `${st === 'cut_off' ? '✕' : st === 'limited' ? '!' : '✓'} ${prop(e, 'name') || ''}`, font: '12px DM Sans', fillColor: C('#F0EADC'), pixelOffset: new Cesium.Cartesian2(0, -20), showBackground: true, backgroundColor: C('#07090e', 0.8), scale: 0.9, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 60000), disableDepthTestDistance: Number.POSITIVE_INFINITY }
+          // Names only once zoomed in near street level: dozens of facility labels at district scale overlap into noise.
+          e.label = { text: `${st === 'cut_off' ? '✕' : st === 'limited' ? '!' : '✓'} ${prop(e, 'name') || ''}`, font: '12px DM Sans', fillColor: C('#F0EADC'), pixelOffset: new Cesium.Cartesian2(0, -20), showBackground: true, backgroundColor: C('#07090e', 0.8), scale: 0.9, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 4500), disableDepthTestDistance: Number.POSITIVE_INFINITY }
         }
       })
     }
