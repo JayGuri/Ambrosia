@@ -18,7 +18,6 @@ from app.errors import ApiError
 from app.models import Analysis, AnalysisFile, User
 from app.schemas import KIND_TITLES, AnalysisIn
 from app.security import claim_quota, current_user, daily_limit, effective_plan
-from app.services.forecast import predict
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -47,6 +46,8 @@ def owned(db: Session, user: User, analysis_id: str) -> Analysis:
 
 @router.post("", status_code=202)
 def create(req: Annotated[AnalysisIn, Body()], user: User = Depends(current_user), db: Session = Depends(get_db)) -> dict:
+    from app.services.forecast import predict  # here, not at import: keeps pandas/joblib off the startup path
+
     if req.kind == "forecast" and not predict.MODEL_PATH.exists():
         # Known before queuing: refuse without creating a doomed job or spending the user's quota.
         raise ApiError(503, "model_unavailable", "The flood forecast model has not been trained on this server yet.")

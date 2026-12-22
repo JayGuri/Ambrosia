@@ -14,6 +14,7 @@ from shapely.geometry import box
 from sqlalchemy import select
 
 from app import jobs
+from app.config import get_settings
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis
@@ -25,6 +26,12 @@ from app.services.sar import render
 MAX_SCENES = 6          # per window; more adds little once speckle is median-filtered
 TARGET_RES_M = 20.0
 MIN_PATCH_KM2 = 0.01
+LOW_MEMORY_MB = 1536    # below this (free-tier hosts) composite one scene at a time on a coarser grid
+
+
+def budget() -> tuple[int, int]:
+    """(largest grid side in pixels, scenes read in parallel) this server's memory allows."""
+    return (1100, 1) if get_settings().memory_budget_mb < LOW_MEMORY_MB else (2000, 4)
 
 
 def pick_scenes(pre: list[dict], post: list[dict], bbox: list[float]) -> tuple[list[dict], list[dict], str]:
@@ -49,18 +56,19 @@ def pick_scenes(pre: list[dict], post: list[dict], bbox: list[float]) -> tuple[l
     return sorted(a, key=cover, reverse=True)[:MAX_SCENES], sorted(b, key=cover, reverse=True)[:MAX_SCENES], orbit
 
 
-def composite(items: list[dict], grid: Grid, on_scene) -> np.ndarray:
+def composite(items: list[dict], grid: Grid, on_scene, workers: int = 4) -> np.ndarray:
     """Median of linear VV backscatter across scenes, in dB."""
-    def one(item: dict) -> np.ndarray:
-        arr = read(pc.signed_href(item, "vv"), grid, resampling=Resampling.average)
-        on_scene()
-        return arr
+    stack = np.empty((len(items), grid.height, grid.width), dtype="float32")  # filled in place: no second copy
 
-    with ThreadPoolExecutor(4) as pool:
-        stack = np.stack(list(pool.map(one, items)))
+    def one(k: int) -> None:
+        stack[k] = read(pc.signed_href(items[k], "vv"), grid, resampling=Resampling.average)
+        on_scene()
+
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(one, range(len(items))))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns are expected outside swaths
-        return d.to_db(np.nanmedian(stack, axis=0))
+        return d.to_db(np.nanmedian(stack, axis=0, overwrite_input=True))
 
 
 def ancillary(collection: str, asset: str, grid: Grid, resampling: Resampling, nodata: float | None = None) -> np.ndarray:
@@ -92,7 +100,8 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     post_all = pc.search("sentinel-1-rtc", bbox, params["post"]["start"], params["post"]["end"], limit=80)
     pre_items, post_items, orbit = pick_scenes(pre_all, post_all, bbox)
 
-    grid = make_grid(bbox, TARGET_RES_M, max_px=2000)
+    max_px, workers = budget()
+    grid = make_grid(bbox, TARGET_RES_M, max_px=max_px)
     total, done = len(pre_items) + len(post_items), [0]
 
     def tick(stage: str):
@@ -102,9 +111,9 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         return f
 
     ctx.report(f"Compositing {len(pre_items)} before scenes ({orbit})", 0.08)
-    pre_db = composite(pre_items, grid, tick("Compositing before scenes"))
+    pre_db = composite(pre_items, grid, tick("Compositing before scenes"), workers)
     ctx.report(f"Compositing {len(post_items)} after scenes", 0.08 + 0.62 * done[0] / total)
-    post_db = composite(post_items, grid, tick("Compositing after scenes"))
+    post_db = composite(post_items, grid, tick("Compositing after scenes"), workers)
 
     ctx.report("Loading permanent water and terrain", 0.72)
     occ = ancillary("jrc-gsw", "occurrence", grid, Resampling.average, nodata=255)

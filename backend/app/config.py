@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 from functools import lru_cache
 from pathlib import Path
@@ -17,6 +18,25 @@ log = logging.getLogger(__name__)
 PLAN_LIMITS = {"free": 10, "pro": 100, "enterprise": 1000}
 
 
+def memory_limit_mb() -> int:
+    """Memory this process may use: the container's cgroup limit when there is one, else physical RAM."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            raw = Path(path).read_text().strip()
+        except OSError:
+            continue
+        if raw.isdigit() and int(raw) < 1 << 50:  # cgroup v1 reports "no limit" as a huge number, v2 as "max"
+            return int(raw) // 2**20
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20
+    except (AttributeError, ValueError, OSError):  # Windows: dev machines, plenty of memory
+        return 8192
+
+
+# GDAL sizes its block cache from the machine's RAM, which inside a container is the host's, not ours.
+os.environ.setdefault("GDAL_CACHEMAX", str(max(32, memory_limit_mb() // 8)))
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -28,6 +48,7 @@ class Settings(BaseSettings):
     cache_dir: Path = BACKEND_DIR / ".cache"
     static_dir: Path | None = None  # built SPA to serve (set in the Docker image)
     job_workers: int = 2
+    memory_mb: int = 0  # 0 = detect; small hosts run heavy analyses more frugally
 
     google_client_id: str = ""
     google_client_secret: str = ""
@@ -48,6 +69,10 @@ class Settings(BaseSettings):
         elif self.env == "prod" and len(self.jwt_secret) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters in prod")
         return self
+
+    @property
+    def memory_budget_mb(self) -> int:
+        return self.memory_mb or memory_limit_mb()
 
     @property
     def secure_cookies(self) -> bool:

@@ -76,7 +76,8 @@ def read(href: str, grid: Grid, *, resampling: Resampling = Resampling.average,
         with rasterio.open(href) as src:
             src_nodata = nodata if nodata is not None else src.nodata
             with WarpedVRT(src, crs="EPSG:4326", transform=grid.transform, width=grid.width, height=grid.height,
-                           resampling=resampling, src_nodata=src_nodata, nodata=np.nan, dtype="float32") as vrt:
+                           resampling=resampling, src_nodata=src_nodata, nodata=np.nan, dtype="float32",
+                           warp_mem_limit=32) as vrt:  # MB per warp; GDAL's 64 MB default adds up across threads
                 return vrt.read(band).astype("float32", copy=False)
     except RasterioIOError as exc:
         raise AnalysisError("upstream_unavailable", "A satellite data file could not be read. Try again shortly.") from exc
