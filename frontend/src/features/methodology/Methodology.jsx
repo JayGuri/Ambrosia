@@ -33,7 +33,7 @@ export default function Methodology() {
           </ul>
         </Sec>
         <Sec title="Flood detection">
-          <p>We build median radar composites for a before and an after window, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. A threshold is chosen automatically (Otsu) within a safe range, and a pixel counts as flooded only if it is also below an absolute water level.</p>
+          <p>We build median radar composites for a before and an after window, then take the difference in backscatter (dB). Open water reflects radar away from the sensor, so newly flooded land turns darker. When the change separates cleanly into two groups, the threshold is chosen automatically (Otsu, kept between −6 and −1.5 dB); otherwise a fixed −3 dB is used, and a pixel counts as flooded only if it is also below an absolute water level.</p>
           <p>Permanent water, steep slopes and tiny speckle patches are removed. Areas are measured geodesically. Confidence combines scene coverage with how cleanly the change separates from noise.</p>
         </Sec>
         <Sec title="Flood forecast">
@@ -50,10 +50,16 @@ export default function Methodology() {
           )}
         </Sec>
         <Sec title="District risk">
-          <p>Score = 100 × (0.5 × hazard + 0.3 × exposure + 0.2 × vulnerability). Hazard combines low-lying and steep terrain, past water recurrence, recent rain and any detected flooding. Exposure is population and built-up share. Vulnerability reflects low-lying built-up land. Each factor is scaled 0 to 1 within the chosen area, so scores rank districts against each other, not against the world.</p>
+          <p>Score = 100 × (0.5 × hazard + 0.3 × exposure + 0.2 × vulnerability), each part between 0 and 1 on fixed scales, so a score means the same thing in every country.</p>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5">
+            <li><strong>Hazard</strong>: share of land that is low-lying (within 10 m of the lowest ground within 2 km; full weight at 60%), share of land that has flooded seasonally since 1984 (JRC; full at 10%), and rain forecast for the next 72 hours (full at 150 mm), weighted 45 / 30 / 25.</li>
+            <li><strong>Exposure</strong>: population density on a log scale (full at 10,000 per km²) and built-up share (full at 30%), weighted 60 / 40. Built-up share alone where population data is missing.</li>
+            <li><strong>Vulnerability</strong>: share of residents living on low-lying land (full at 60%) and how few hospitals OpenStreetMap maps per 100,000 people, weighted 60 / 40.</li>
+          </ul>
+          <p className="mt-3">If you have run a flood detection over the same area, each unit also shows how much of it is flooded now. That is reported beside the score, not mixed into it.</p>
         </Sec>
         <Sec title="Lifeline access">
-          <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains.</p>
+          <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains or it stands in the water. The hub is the place centre unless you choose one; if the centre is flooded, routes start from the nearest dry road and the report says how far away that is.</p>
         </Sec>
         <Sec title="Limitations">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">
