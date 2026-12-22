@@ -28,7 +28,7 @@ const rect = (b, pad = 0.25) => {
   w -= dx; e += dx; s -= dy; n += dy
   const W = window.innerWidth
   if (W < 768) s = n - (n - s) / 0.38
-  else if (W > 900) w = e - (e - w) * W / (W - 412)
+  else w = e - (e - w) * W / (W - 412)
   return Cesium.Rectangle.fromDegrees(w, s, e, n)
 }
 
@@ -61,6 +61,9 @@ export default function GlobeStage({ place, analysis, geo, vis, onError }) {
     v.scene.backgroundColor = Cesium.Color.fromCssColorString('#07090e')
     v.scene.skyAtmosphere.brightnessShift = -0.2
     v.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(78, 22, 2.2e7) })
+    // From md up the panel covers the left 412 px: turn the view so the globe sits centred in the clear area.
+    const W = window.innerWidth, H = window.innerHeight
+    if (W >= 768) v.camera.lookLeft(Math.atan(206 / (Math.max(W, H) / 2 / Math.tan(v.camera.frustum.fov / 2))))
     viewer.current = v
     setReady(true)
     return () => { v.destroy(); viewer.current = null }
