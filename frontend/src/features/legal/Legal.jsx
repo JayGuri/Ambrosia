@@ -39,7 +39,7 @@ export function Privacy() {
         <li>No advertising or analytics cookies, and no tracking scripts.</li>
       </ul></section>
       <section><h2>Who else sees what</h2>
-        <p>To run an analysis, the server sends the area and dates (never your email) to the data providers it reads from: Microsoft Planetary Computer, Open-Meteo, OpenStreetMap’s Nominatim and Overpass services, geoBoundaries and Meta’s population data on AWS. Place searches go to Nominatim.</p>
+        <p>To run an analysis, the server sends the area and dates (never your email) to the data providers it reads from: Microsoft Planetary Computer, Open-Meteo, OpenStreetMap’s Nominatim and Overpass services, geoBoundaries and Meta’s population data on AWS. Place searches go to Photon, run by komoot, and to Nominatim when Photon has no answer.</p>
         <p>For forecasts and district risk, your browser asks Open-Meteo for the weather at the place you chose. It also loads map tiles from the basemap provider shown under “Map credits” on the globe, and fonts from Google Fonts. Those services see your IP address, as with any web page that uses them.</p>
         <p>If you sign in with Google, Google tells us your email and name. If you pay for a plan, Razorpay handles the payment; we store the order and payment IDs, the plan and the amount, never card details. Password-reset emails go through the email provider this site is configured with.</p>
       </section>

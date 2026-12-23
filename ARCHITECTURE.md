@@ -7,7 +7,7 @@ _Living document. The API contract in §4 is the agreement between backend and f
 ```
 Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one process)
                                         ├─ auth        cookie JWT, Google OAuth
-                                        ├─ places      Nominatim proxy + cache
+                                        ├─ places      Photon + Nominatim, cached
                                         ├─ analyses    job runner: detection | forecast | risk | lifeline
                                         │    ├─ sar/       Sentinel-1 RTC change detection   ← Planetary Computer STAC
                                         │    ├─ forecast/  calibrated flood-probability model ← Open-Meteo (ERA5, forecast, GloFAS)
@@ -49,7 +49,7 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | Open-Meteo forecast | Next 7–16 days precipitation, soil moisture. Fetched by the visitor's browser (`frontend/src/lib/weather.js`), because hosts on shared IPs exhaust the free quota; the server checks ranges and falls back to its own request | REST |
 | Open-Meteo Flood API (GloFAS) | River discharge forecast + reanalysis | REST |
 | GDACS events API | Flood ground truth for training | REST |
-| Nominatim / Overpass (OSM) | Geocoding (Accept-Language forwarded), fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |
+| Photon / Nominatim / Overpass (OSM) | Search as you type (Photon), outlines (Nominatim), each covering for the other; Accept-Language forwarded; fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |
 | Razorpay *(keys)* | Paid plans | `RAZORPAY_KEY_ID/SECRET`, server-side only |
 | Google OAuth *(keys)* | Social login | `GOOGLE_CLIENT_ID/SECRET` |
 

@@ -26,7 +26,24 @@ export default function PlaceSearch({ onPick, value }) {
     return () => { clearTimeout(t); ctl.abort() }
   }, [q])
 
-  const pick = (p) => { setOpen(false); skip.current = true; setQ(p.name); onPick(p) }
+  const latest = useRef(0)
+  const [boxed, setBoxed] = useState(false)
+  async function pick(p) {
+    setOpen(false); skip.current = true; setQ(p.name)
+    const turn = ++latest.current
+    setBoxed(false)
+    let full = null
+    if (!p.boundary && p.osm_type && p.osm_id) {
+      // Search results carry a box only. Fetch the real outline, but never hold the person up for it.
+      setState((s) => ({ ...s, loading: true }))
+      full = await places.lookup(p, AbortSignal.timeout(6000)).then((r) => r.place, () => null)
+      if (turn !== latest.current) return // they picked, typed or cleared something else meanwhile
+      setState((s) => ({ ...s, loading: false }))
+      setBoxed(!full && p.osm_type === 'relation')
+    }
+    // Keep the name they clicked; take the outline, box and area.
+    onPick(full ? { ...p, bbox: full.bbox, boundary: full.boundary, area_km2: full.area_km2 } : p)
+  }
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, state.items.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)) }
@@ -34,19 +51,20 @@ export default function PlaceSearch({ onPick, value }) {
     else if (e.key === 'Escape') setOpen(false)
   }
   const showList = open && (state.searched || state.loading) && q.trim().length >= 2
-  const clear = () => { skip.current = true; setQ(''); setState({ items: [], loading: false, error: null, searched: false }); onPick(null) }
+  const clear = () => { latest.current++; setBoxed(false); skip.current = true; setQ(''); setState({ items: [], loading: false, error: null, searched: false }); onPick(null) }
   return (
     <div className="relative">
       <label htmlFor={id} className="sr-only">Search for a place</label>
       <div className="relative">
         <input id={id} role="combobox" aria-expanded={showList} aria-controls={`${id}-l`} aria-autocomplete="list"
           aria-activedescendant={showList && state.items[hi] ? `${id}-o${hi}` : undefined}
-          value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onKeyDown={onKey} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+          value={q} onChange={(e) => { latest.current++; setBoxed(false); setQ(e.target.value); setOpen(true) }} onKeyDown={onKey} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
           placeholder="Search a city, district or river" autoComplete="off"
           className="min-h-[44px] w-full rounded-sm border border-hair bg-ink-3 pl-3 pr-9 text-sm text-ivory placeholder:text-faint" />
         {state.loading ? <Spinner className="absolute right-3 top-3.5 text-mute" />
           : q && <button type="button" aria-label="Clear place" onClick={clear} className="absolute right-1 top-1 grid size-9 place-items-center text-mute hover:text-ivory">×</button>}
       </div>
+      {boxed && <p role="status" className="mt-2 text-xs text-mute">The exact outline could not be loaded, so analyses will cover the whole box around this place. Pick it again to retry.</p>}
       {showList && (
         <ul id={`${id}-l`} role="listbox" className="panel absolute z-20 mt-1 max-h-64 w-full overflow-auto">
           {state.loading ? <li className="px-3 py-3 text-sm text-mute">Searching…</li>

@@ -47,6 +47,9 @@ def is_cached(method: str, url: str, cache_dir: Path, params: dict[str, Any] | N
     return _cache_path(cache_dir, key).exists()
 
 
+MAX_WAIT_S = 60.0
+
+
 def request_json(
     method: str,
     url: str,
@@ -84,7 +87,12 @@ def request_json(
                 if resp.status_code == 429 and "daily" in resp.text[:400].lower():
                     raise QuotaExhausted(service, "daily quota exhausted")
                 if attempt < retries:
-                    wait = float(resp.headers.get("Retry-After") or 0)
+                    try:
+                        wait = float(resp.headers.get("Retry-After") or 0)
+                    except ValueError:  # the header may also be a date
+                        wait = 0.0
+                    if wait > MAX_WAIT_S:
+                        break  # told to stay away for longer than anyone here can wait
                     time.sleep(max(wait, 1.5 * 2 ** attempt))
                     continue
                 break

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import AnalysisError, ApiError
@@ -23,6 +25,16 @@ def _call(fn, *args):
 def search(request: Request, q: str = Query(min_length=2, max_length=200), limit: int = Query(6, ge=1, le=8),
            _: User = Depends(current_user)) -> dict:
     return {"items": _call(places.search, q.strip(), limit, places.language(request.headers.get("accept-language")))}
+
+
+@router.get("/lookup")
+def lookup(request: Request, osm_type: Literal["node", "way", "relation"], osm_id: int = Query(ge=1),
+           _: User = Depends(current_user)) -> dict:
+    """The place chosen from the search results, with its real outline."""
+    place = _call(places.lookup, osm_type, osm_id, places.language(request.headers.get("accept-language")))
+    if place is None:
+        raise ApiError(404, "not_found", "OpenStreetMap has no details for this place.")
+    return {"place": place}
 
 
 @router.get("/reverse")

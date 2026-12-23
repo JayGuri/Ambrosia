@@ -115,6 +115,7 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Signing out or deleting an account always lands on the home page. Lifeline tries more of OpenStreetMap's servers and spends less time on one that hangs.
 - Fixed: sign-in limits per visitor never triggered on Render, because `PROXY_HOPS=1` picked a random internal router. The right value is 3; `/api/health/client` shows what the server sees.
 - Lifeline on a busy day dropped from about 310 s to under a minute of map downloads: a second server is asked when the first is silent, and all facility types share one query.
+- Fixed: place search stopped when Nominatim refused the free server's shared address. Photon now answers searches, country lookups and the facility fallback; Nominatim adds the outline once a place is chosen, and the page says so when it cannot. A long `Retry-After` can no longer hold up a request.
 
 ## Open
 

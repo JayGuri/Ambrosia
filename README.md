@@ -173,9 +173,9 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 149 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 157 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
-cd frontend && npm run lint && npm test && npm run build   # 38 tests
+cd frontend && npm run lint && npm test && npm run build   # 40 tests
 cd frontend && npx playwright install chromium && npm run e2e   # 4 browser checks
 ```
 
@@ -202,7 +202,7 @@ render.yaml  Free Render deployment
 | ECMWF IFS, ERA5 and GloFAS, via Open-Meteo (free tier: non-commercial use) | Forecast features, training history, river discharge |
 | GDACS | Flood events used as training labels |
 | geoBoundaries | Administrative units |
-| OpenStreetMap (Nominatim, Overpass) | Places, outlines, roads, facilities |
+| OpenStreetMap (Photon, Nominatim, Overpass) | Places, outlines, roads, facilities |
 
 Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL).
 

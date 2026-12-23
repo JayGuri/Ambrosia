@@ -7,11 +7,11 @@ State on 22 December 2026, branch `revival`.
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && ruff check .` | clean |
-| Backend tests | `cd backend && pytest -q` | **149 passed**, 1 `live` deselected |
+| Backend tests | `cd backend && pytest -q` | **157 passed**, 1 `live` deselected |
 | Backend coverage | `pytest --cov=app` | **83 %** of `app/`; **90 %** excluding the live-network adapters (`http`, `osm`, `pc`, `places`: 24–38 %, exercised by live runs) |
 | Live detection | `pytest -q -m live` | `test_live_sindh_2022` passes against Planetary Computer |
 | Frontend lint | `npm run lint` | clean |
-| Frontend tests | `npm test` | **38 passed** (API client, report map, guard, session, validation, area limits, outline handoff) |
+| Frontend tests | `npm test` | **40 passed** (API client, place search, report map, guard, session, validation, area limits, outline handoff) |
 | Frontend build | `npm run build` | passes |
 | Dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
 | E2E smoke | `npm run e2e` | 4 specs: landing, inline login validation, guard redirect, 404 |

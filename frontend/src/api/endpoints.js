@@ -33,6 +33,7 @@ export const auth = {
 }
 export const places = {
   search: (q, signal) => api('/places/search', { query: { q, limit: 6 }, signal }),
+  lookup: (p, signal) => api('/places/lookup', { query: { osm_type: p.osm_type, osm_id: p.osm_id }, signal }),
 }
 export const analyses = {
   create: (kind, params) => api('/analyses', { method: 'POST', body: { kind, params } }),
