@@ -23,12 +23,11 @@ services:
       # 512 MB holds one detection at a time; further jobs wait in the queue.
       - key: JOB_WORKERS
         value: "1"
-      # The client is the rightmost X-Forwarded-For entry: the address Render's edge appended. Entries a client forges
-      # sit further left and are never used. Verify after deploying (README, "Check the client address") and raise
-      # this if Render's edge adds more than one entry. Don't set FORWARDED_ALLOW_IPS: uvicorn would read the header
-      # from the left.
+      # Render adds three X-Forwarded-For entries: the visitor, Cloudflare, Render's router (measured 24 Dec 2026).
+      # The visitor is the third from the right; anything a visitor forges sits further left and is never used. Check
+      # with /api/health/client after deploying (README). Don't set FORWARDED_ALLOW_IPS: uvicorn would read from the left.
       - key: PROXY_HOPS
-        value: "1"
+        value: "3"
       # Optional. Render passes environment variables to the Docker build as build args.
       - key: VITE_CESIUM_TOKEN
         sync: false

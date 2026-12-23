@@ -150,7 +150,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 
 **Google sign-in** is free and takes about five minutes. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project and set up the consent screen as **External**. Add a **Web application** client whose authorised redirect URI is `<FRONTEND_URL>/api/auth/google/callback`. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then publish the app under **Audience** so that anyone can sign in. The button appears once both values are set.
 
-**Check the client address** after the first deploy, because login limits are kept per address: sign in with a wrong password a few times, once with the header `X-Forwarded-For: 1.2.3.4`, and from a second network (a phone off Wi-Fi). Each network should be limited on its own, and the forged header should change nothing. If all visitors share one limit, the edge adds more than one entry: raise `PROXY_HOPS`.
+**Check the client address** after the first deploy, because sign-in limits are kept per address. Open `/api/health/client` on your site: `address` must be your own public address. If it is something else, count from the right of `x_forwarded_for` to your address and set `PROXY_HOPS` to that number (3 on Render, 1 behind the bundled Caddy).
 
 **Any always-on VM** (e.g. Oracle Cloud Always Free; nothing sleeps, more CPU for detections): install Docker, point a domain at the VM, open ports 80 and 443, and run the command at the top of [`deploy/vm/compose.caddy.yml`](deploy/vm/compose.caddy.yml). Caddy handles HTTPS.
 
@@ -173,7 +173,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 146 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 149 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
 cd frontend && npm run lint && npm test && npm run build   # 38 tests
 cd frontend && npx playwright install chromium && npm run e2e   # 4 browser checks
