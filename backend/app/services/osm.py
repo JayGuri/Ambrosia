@@ -15,9 +15,12 @@ from app.services.http import UpstreamError, download, iter_features, request_js
 
 log = logging.getLogger(__name__)
 
+# overpass-api.de hands requests to one of two machines (lz4, z) and is often busy while one of them is free.
 MIRRORS = ("https://overpass-api.de/api/interpreter",
+           "https://lz4.overpass-api.de/api/interpreter",
            "https://overpass.kumi.systems/api/interpreter",
-           "https://overpass.private.coffee/api/interpreter")
+           "https://overpass.private.coffee/api/interpreter",
+           "https://z.overpass-api.de/api/interpreter")
 
 
 def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, Any]:

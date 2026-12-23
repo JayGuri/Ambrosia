@@ -211,6 +211,7 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 - Radar sees open water: floods under dense canopy or between tall buildings can be missed; smooth sand and wet snow can look like water. Depth is a proxy class, not a measurement.
 - The forecast is trained on reported events, which over-represent populated, well-covered regions. Its probabilities are calibrated on that population, not guaranteed elsewhere.
 - The risk score is a transparent relative index, not a validated loss model. On very flat floodplains the low-lying share saturates at 100 %.
+- Lifeline access needs OpenStreetMap's free public servers. When they are all busy the run fails, doesn't count towards the daily limit, and can be retried.
 - Road and facility results depend on OpenStreetMap coverage. Shallow water that vehicles can cross is treated as closed.
 
 ## Repository notes

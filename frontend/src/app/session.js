@@ -30,7 +30,8 @@ export const useSession = create((set, get) => ({
     try { const { user } = await auth.me(); set({ user }) } catch { /* keep what we have; a 401 is handled globally */ }
   },
   setUser: (user) => { if (!user) return get().clear(); hint(true); set({ user, status: 'authed' }) },
-  clear: () => { hint(false); set({ user: null, status: 'anon' }) },
+  /** `left`: the person chose to leave (signed out, deleted the account), so the guard shows the home page, not a login prompt. */
+  clear: (left = true) => { hint(false); set({ user: null, status: 'anon', left }) },
   /** Resolves true when signed out. Only 401 counts as already signed out; any other failure keeps the session. */
   async logout() {
     try { await auth.logout() } catch (e) {
@@ -43,7 +44,7 @@ export const useSession = create((set, get) => ({
 
 onUnauthorized(() => {
   if (useSession.getState().status === 'authed') {
-    useSession.getState().clear()
+    useSession.getState().clear(false)
     // RequireAuth performs the redirect to /login?next= on the status change.
   }
 })

@@ -188,7 +188,7 @@ def test_overpass_keeps_cycling_mirrors_within_its_budget(monkeypatch):
 
     monkeypatch.setattr(osm, "request_json", flaky)
     assert osm.overpass("q", budget=150) == {"elements": [1]}
-    assert len(calls) == 8  # third pass, after pauses of 4 s and 8 s
+    assert len(calls) == 8  # second pass, after a pause
 
     def down(method, url, **kw):
         clock[0] += 2

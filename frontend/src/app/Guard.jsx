@@ -7,10 +7,12 @@ export function RequireAuth() {
   const status = useSession((s) => s.status)
   const load = useSession((s) => s.load)
   const loc = useLocation()
+  const left = useSession((s) => s.left)
   useEffect(() => { if (status === 'idle') load() }, [status, load])
+  useEffect(() => () => useSession.setState({ left: false }), []) // applies once: the next visit to /app asks to sign in
   if (status === 'loading' || status === 'idle') return <Waking />
   if (status === 'offline') return <div className="grid h-screen place-items-center p-8"><ErrorState title="Ambrosia can't be reached right now" error={{ message: 'Your session is fine; the server did not answer. Check your connection and try again.' }} onRetry={load} /></div>
-  if (status === 'anon') return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
+  if (status === 'anon') return <Navigate to={left ? '/' : `/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <Outlet />
 }
 

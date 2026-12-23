@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { auth, billing } from '../../api/endpoints'
 import { useSession } from '../../app/session'
 import { useQuery } from '../../lib/useQuery'
@@ -18,7 +17,6 @@ const loadRazorpay = () => new Promise((res, rej) => {
 
 function Security({ user }) {
   const setUser = useSession((s) => s.setUser)
-  const nav = useNavigate()
   const [v, setV] = useState({ current_password: '', new_password: '' })
   const [err, setErr] = useState({})
   const [busy, setBusy] = useState('')
@@ -32,7 +30,7 @@ function Security({ user }) {
   }
   async function everywhere() {
     setBusy('all')
-    try { await auth.logoutAll(); setUser(null); toast('Signed out on every device', 'success'); nav('/login') } catch (x) { toast(x.message, 'error'); setBusy('') }
+    try { await auth.logoutAll(); setUser(null); toast('Signed out on every device', 'success') } catch (x) { toast(x.message, 'error'); setBusy('') }
   }
   return (
     <section aria-labelledby="sec">
@@ -54,7 +52,6 @@ function Security({ user }) {
 
 function YourData({ user }) {
   const setUser = useSession((s) => s.setUser)
-  const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState('')
   const [err, setErr] = useState('')
@@ -62,7 +59,7 @@ function YourData({ user }) {
   const hasPw = user.has_password ?? user.auth_provider !== 'google'
   async function del(e) {
     e.preventDefault(); setErr(''); setBusy(true)
-    try { await auth.deleteAccount(hasPw ? { password: confirm } : { confirm_email: confirm }); setUser(null); toast('Your account and analyses were deleted', 'success'); nav('/') }
+    try { await auth.deleteAccount(hasPw ? { password: confirm } : { confirm_email: confirm }); setUser(null); toast('Your account and analyses were deleted', 'success') }
     catch (x) { setErr(x.fields?.password || x.fields?.confirm_email || x.message); setBusy(false) }
   }
   return (

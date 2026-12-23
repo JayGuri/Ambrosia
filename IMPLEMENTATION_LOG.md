@@ -112,6 +112,7 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Forecast briefings leave out drivers that read as contradictions; the report's table still lists them.
 - The landing page and README say that the free server uses coarser pixels, so the Larkana example gives a different figure there.
 - The browser smoke tests run in CI.
+- Signing out or deleting an account always lands on the home page. Lifeline tries more of OpenStreetMap's servers and spends less time on one that hangs.
 
 ## Open
 

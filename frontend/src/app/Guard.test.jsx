@@ -9,6 +9,7 @@ const Where = () => <p>at {useLocation().pathname + useLocation().search}</p>
 const setup = (path) => render(
   <MemoryRouter initialEntries={[path]}>
     <Routes>
+      <Route path="/" element={<Where />} />
       <Route path="/login" element={<Where />} />
       <Route path="/app" element={<RequireAuth />}><Route index element={<p>secret</p>} /></Route>
     </Routes>
@@ -31,7 +32,8 @@ describe('RequireAuth', () => {
     useSession.getState().setUser(null)
     expect(useSession.getState().status).toBe('anon')
     setup('/app')
-    expect(screen.queryByText('secret')).toBeNull()
+    expect(screen.getByText('at /')).toBeInTheDocument() // home, not a login prompt
+    expect(useSession.getState().left).toBe(false)
   })
   it('waits while the session loads', () => {
     useSession.setState({ status: 'loading', user: null })

@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useSession } from './session'
 import { Logo } from '../components/ui'
 
 const link = ({ isActive }) => `px-2 py-2 sm:px-3 text-sm ${isActive ? 'text-gold' : 'text-mute hover:text-ivory'}`
 export function AppNav() {
   const { user, logout } = useSession()
-  const nav = useNavigate()
   const loc = useLocation()
   const [menu, setMenu] = useState(false)
   useEffect(() => { setMenu(false) }, [loc.pathname])
   useEffect(() => { if (!menu) return; const k = (e) => e.key === 'Escape' && setMenu(false); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [menu])
-  const signOut = async () => { if (await logout()) nav('/') }
+  const signOut = () => logout()
   const items = [['/app', 'Workspace', true], ['/app/archive', 'Archive'], ['/app/account', 'Account'], ['/methodology', 'Methodology']]
   return (
     <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-hair bg-ink/95 px-3 sm:px-5">

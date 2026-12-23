@@ -95,7 +95,7 @@ def load_network(bbox: list[float]) -> nx.MultiDiGraph:
     b = EDGE_BUFFER_DEG
     query = f"[out:json][timeout:120];(way{DRIVE_FILTER}({s - b},{w - b},{n + b},{e + b});>;);out;"
     try:
-        data = osm.overpass(query, timeout=120, budget=200)
+        data = osm.overpass(query, timeout=75, budget=270)  # one hung mirror must not use up the budget
     except UpstreamError as exc:
         raise AnalysisError("upstream_unavailable", "The OpenStreetMap road network could not be downloaded. "
                                                     "Try again shortly.") from exc
