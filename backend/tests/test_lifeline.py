@@ -197,10 +197,14 @@ def test_overpass_passes_over_every_kind_of_failure_and_caches_only_the_answer(m
     from app.services import osm
 
     bad = [httpx.Response(504), httpx.Response(200, text="<html>overloaded</html>"),
+           httpx.Response(200, text='{"elements": [1, }'), httpx.Response(200, json={"rows": []}),
            httpx.Response(200, json={"elements": [], "remark": "runtime error: Query timed out"})]
     asked = mirrors(lambda url: bad.pop(0) if bad else httpx.Response(200, json={"elements": [1]}))
-    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 4
-    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 4  # from the cache
+    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 6
+    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 6  # from the cache
+    cached = next(osm.get_settings().http_cache.rglob("*.json"))
+    cached.write_text('{"elements": [')  # a damaged file is asked for again, not failed on forever
+    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 7
 
 
 def test_overpass_does_not_wait_for_a_silent_mirror(mirrors):

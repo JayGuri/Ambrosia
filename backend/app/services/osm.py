@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import time
+import uuid
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,10 @@ def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, 
     Mirrors fail in bursts, so after a full pass we wait a little longer before the next. Replies are cached on disk."""
     path = get_settings().http_cache / "overpass" / f"{hashlib.sha1(query.encode(), usedforsecurity=False).hexdigest()}.json"
     if path.exists():
-        return json.loads(path.read_bytes())
+        try:
+            return json.loads(path.read_bytes())
+        except ValueError:
+            path.unlink(missing_ok=True)
     deadline = time.monotonic() + budget
     last = UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
     asked: dict[Future, str] = {}
@@ -64,19 +68,26 @@ def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, 
         """The first complete reply within wait_s. None once a request has failed or the time is up."""
         nonlocal last
         done, _ = wait(asked, timeout=max(0.0, wait_s), return_when=FIRST_COMPLETED)
-        raw = None
         for f in done:
             url = asked.pop(f)
             try:
-                raw = raw or f.result()
+                raw = f.result()
+                try:
+                    out = json.loads(raw)
+                except ValueError as exc:
+                    raise UpstreamError("OpenStreetMap", "a garbled reply") from exc
+                if not isinstance(out.get("elements"), list) or "runtime error" in str(out.get("remark")):
+                    raise UpstreamError("OpenStreetMap", "an incomplete reply")
             except UpstreamError as exc:
                 log.info("overpass mirror %s failed: %s", url, exc)
                 last = exc
-        if raw is None:
-            return None
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
-        return json.loads(raw)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(f".{uuid.uuid4().hex}.part")
+            part.write_bytes(raw)
+            part.replace(path)  # atomic, so another job never reads half a file
+            return out
+        return None
 
     pool = ThreadPoolExecutor(2, thread_name_prefix="overpass")
     try:
