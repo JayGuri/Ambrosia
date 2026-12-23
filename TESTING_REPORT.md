@@ -61,8 +61,8 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 
 - **CI.** It has never run, because nothing has been pushed.
 - **Lighthouse scores.** Not measured.
-- **A repeatable live journey spec.** A scripted journey ran on the live site on 23 December 2026 (sign-up, analyses, PDF, sharing, privacy between accounts, password change, deletion); only the four offline checks are in CI.
-- **Google OAuth and Razorpay checkout against real accounts.** The disabled paths and signature logic are tested; the live providers are not.
+- **A repeatable live journey spec.** A scripted journey passed every step on the live site on 24 December 2026: sign-up, all four analyses (forecast 27 s, lifeline 192 s, risk 237 s, detection 78 s), PDFs and map downloads, sharing, privacy between accounts, password change and account deletion; only the four offline checks are in CI.
+- **Razorpay checkout against a real account.** The disabled path and signature logic are tested; the live provider is not. Google sign-in was confirmed by hand on the live site.
 
 ## Known limitations surfaced by testing
 
