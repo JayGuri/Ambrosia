@@ -22,6 +22,7 @@ from app.config import BACKEND_DIR, get_settings
 from app.db import engine
 from app.errors import error_body, install_error_handlers, redact
 from app.routers import analyses, auth, billing, forecast, places
+from app.security import client_ip
 
 VERSION = "2.0.0"
 # Python 3.12 does not know WebP: the files went out as text/plain, and so were gzipped for nothing.
@@ -145,6 +146,12 @@ def create_app() -> FastAPI:
         if request.url.path.startswith("/api") and request.url.path != "/api/health":
             log.info("%s %s %s %.0fms rid=%s", request.method, redact(request.url.path), response.status_code, ms, rid)
         return response
+
+    @app.get("/api/health/client", tags=["meta"])
+    def health_client(request: Request) -> dict:
+        """The caller's own address as sign-in limits see it, to check PROXY_HOPS after deploying (README)."""
+        chain = [h.strip() for h in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if h.strip()]
+        return {"address": client_ip(request), "proxy_hops": get_settings().proxy_hops, "x_forwarded_for": chain}
 
     @app.get("/api/health", tags=["meta"])
     def health() -> dict:

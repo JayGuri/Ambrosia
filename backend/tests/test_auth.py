@@ -278,6 +278,13 @@ def test_proxy_hops_pick_the_address_our_edge_saw(monkeypatch):
     assert client_ip(_req("198.51.100.7", "1.2.3.4")) == "198.51.100.7"  # default ignores the header
 
 
+def test_a_caller_can_check_which_address_the_limits_use(client, monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "proxy_hops", 2)
+    r = client.get("/api/health/client", headers={"X-Forwarded-For": "1.2.3.4, 203.0.113.9, 162.158.1.1"})
+    assert r.json() == {"address": "203.0.113.9", "proxy_hops": 2, "x_forwarded_for": ["1.2.3.4", "203.0.113.9", "162.158.1.1"]}
+
+
 def test_trusted_device_skips_a_saturated_ip_ceiling(client):
     """If every visitor collapsed into one address bucket, owners on their usual devices must still get in."""
     from app.security import ip_limiter

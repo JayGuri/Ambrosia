@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 import networkx as nx
@@ -95,7 +96,7 @@ def load_network(bbox: list[float]) -> nx.MultiDiGraph:
     b = EDGE_BUFFER_DEG
     query = f"[out:json][timeout:120];(way{DRIVE_FILTER}({s - b},{w - b},{n + b},{e + b});>;);out;"
     try:
-        data = osm.overpass(query, timeout=75, budget=270)  # one hung mirror must not use up the budget
+        data = osm.overpass(query, timeout=90, budget=240)
     except UpstreamError as exc:
         raise AnalysisError("upstream_unavailable", "The OpenStreetMap road network could not be downloaded. "
                                                     "Try again shortly.") from exc
@@ -164,24 +165,26 @@ NOMINATIM_AMENITIES = {"hospital": ["hospital"], "clinic": ["clinic", "doctors"]
                        "fire_station": ["fire_station"], "police": ["police"], "shelter": []}
 
 
+def _is_type(tags: dict[str, str], t: str) -> bool:
+    return any(tags.get(k) == v for sel in SELECTORS[t] for k, v in re.findall(r'"([^"]+)"="([^"]+)"', sel))
+
+
 def facilities_for(bbox: list[float], types: list[str], caveats: list[str]) -> list[dict[str, Any]]:
+    try:  # one query for every type: each extra one can wait minutes when the public servers are busy
+        pts = osm.points(bbox, [sel for t in types for sel in SELECTORS[t]], budget=90)
+        found = [(t, p) for t in types for p in pts if _is_type(p["tags"], t)]
+    except UpstreamError:
+        found = [(t, p) for t in types for a in NOMINATIM_AMENITIES[t] for p in places.amenities(bbox, a)]
+        caveats.append("OpenStreetMap's full query service was unavailable, so facilities came from OSM search, "
+                       "which returns at most 50 of each type.")
     out, seen = [], set()
-    for t in types:
-        try:
-            found = osm.points(bbox, SELECTORS[t])
-        except UpstreamError:
-            found = [p for a in NOMINATIM_AMENITIES[t] for p in places.amenities(bbox, a)]
-            note = ("OpenStreetMap's full query service was unavailable, so facilities came from OSM search, "
-                    "which returns at most 50 of each type.")
-            if note not in caveats:
-                caveats.append(note)
-        for p in found:
-            if p["osm_id"] in seen:
-                continue
-            seen.add(p["osm_id"])
-            tags = p["tags"]
-            out.append({"id": p["osm_id"], "name": tags.get("name:en") or tags.get("name") or t.replace("_", " ").title(),
-                        "type": t, "lat": p["lat"], "lon": p["lon"]})
+    for t, p in found:
+        if p["osm_id"] in seen:
+            continue
+        seen.add(p["osm_id"])
+        tags = p["tags"]
+        out.append({"id": p["osm_id"], "name": tags.get("name:en") or tags.get("name") or t.replace("_", " ").title(),
+                    "type": t, "lat": p["lat"], "lon": p["lon"]})
     return out
 
 

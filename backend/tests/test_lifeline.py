@@ -1,6 +1,7 @@
 """Lifeline routing on a synthetic street grid: blocking roads must produce detours and cut-offs."""
 
 import json
+import time
 
 import networkx as nx
 import pytest
@@ -45,11 +46,11 @@ def grid_world(monkeypatch):
     G = street_grid()
     monkeypatch.setattr(lifeline, "load_network", lambda bbox: G)
     facs = [  # row 6 col 3 is straight north of the hub at row 0 col 3
-        {"osm_id": "n1", "lat": 19.0 + 6 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"name": "North Hospital"}},
-        {"osm_id": "n2", "lat": 19.0 + 1 * STEP, "lon": 73.0 + 6 * STEP, "tags": {"name": "East Clinic"}},
-        {"osm_id": "n3", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"name": "Island Hospital"}},
+        {"osm_id": "n1", "lat": 19.0 + 6 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"amenity": "hospital", "name": "North Hospital"}},
+        {"osm_id": "n2", "lat": 19.0 + 1 * STEP, "lon": 73.0 + 6 * STEP, "tags": {"amenity": "hospital", "name": "East Clinic"}},
+        {"osm_id": "n3", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"amenity": "hospital", "name": "Island Hospital"}},
     ]
-    monkeypatch.setattr(lifeline.osm, "points", lambda bbox, sel: facs if "hospital" in sel[0] else [])
+    monkeypatch.setattr(lifeline.osm, "points", lambda bbox, sel, budget: facs)
     return G
 
 
@@ -169,49 +170,81 @@ def test_lifeline_bullets_singular_and_truncation():
     assert "1 more is on dry ground but every road to it crosses water: St. Mary Pvt. Ltd." in bullets
 
 
-def test_overpass_keeps_cycling_mirrors_within_its_budget(monkeypatch):
-    """All mirrors failing in a burst must not end the query while budget remains (R1 reviewer saw 3×502 in 13 s)."""
+@pytest.fixture
+def mirrors(monkeypatch, tmp_path):
+    """Overpass with scripted mirrors: `mirrors(fn)` makes fn(url) the reply, and returns the list of URLs asked."""
+    from app.config import get_settings
+    from app.services import osm
+
+    monkeypatch.setattr(type(get_settings()), "http_cache", tmp_path)
+    monkeypatch.setattr(osm, "HEDGE_S", 0.05)
+    monkeypatch.setattr(osm.time, "sleep", lambda s: None)
+    asked = []
+
+    def install(fn):
+        class Client:
+            def post(self, url, **kw):
+                asked.append(url)
+                return fn(url)
+        monkeypatch.setattr(osm, "_client", Client())
+        return asked
+    return install
+
+
+def test_overpass_passes_over_every_kind_of_failure_and_caches_only_the_answer(mirrors):
+    import httpx
+
+    from app.services import osm
+
+    bad = [httpx.Response(504), httpx.Response(200, text="<html>overloaded</html>"),
+           httpx.Response(200, json={"elements": [], "remark": "runtime error: Query timed out"})]
+    asked = mirrors(lambda url: bad.pop(0) if bad else httpx.Response(200, json={"elements": [1]}))
+    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 4
+    assert osm.overpass("q") == {"elements": [1]} and len(asked) == 4  # from the cache
+
+
+def test_overpass_does_not_wait_for_a_silent_mirror(mirrors):
+    import threading
+
+    import httpx
+
+    from app.services import osm
+
+    release = threading.Event()
+
+    def reply(url):
+        if url == osm.MIRRORS[0]:
+            release.wait(10)
+            return httpx.Response(504)
+        return httpx.Response(200, json={"elements": [2]})
+
+    mirrors(reply)
+    start = time.monotonic()
+    assert osm.overpass("slow") == {"elements": [2]}
+    assert time.monotonic() - start < 5
+    release.set()
+
+
+def test_overpass_gives_up_when_its_budget_is_spent(mirrors):
+    import httpx
+
     from app.services import osm
     from app.services.http import UpstreamError
 
-    clock = [0.0]
-    monkeypatch.setattr(osm.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(osm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
-    calls = []
-
-    def flaky(method, url, **kw):
-        calls.append(url)
-        clock[0] += 2
-        if len(calls) < 8:
-            raise UpstreamError("OpenStreetMap", "502")
-        return {"elements": [1]}
-
-    monkeypatch.setattr(osm, "request_json", flaky)
-    assert osm.overpass("q", budget=150) == {"elements": [1]}
-    assert len(calls) == 8  # second pass, after a pause
-
-    def down(method, url, **kw):
-        clock[0] += 2
-        raise UpstreamError("OpenStreetMap", "502")
-
-    clock[0] = 0.0
-    monkeypatch.setattr(osm, "request_json", down)
+    mirrors(lambda url: httpx.Response(502))
     with pytest.raises(UpstreamError):
-        osm.overpass("q", budget=60)
-    assert clock[0] <= 60
+        osm.overpass("down", budget=0.3)
 
 
-def test_a_timed_out_overpass_reply_is_not_cached(monkeypatch, tmp_path):
-    """Overpass reports a timeout as 200 with a remark. Cached, it would come back on every retry."""
-    import httpx
+def test_facilities_of_every_type_come_from_one_query(monkeypatch):
+    from app.services import osm
 
-    from app.services import http
-
-    replies = [{"elements": [], "remark": "runtime error: Query timed out"}, {"elements": [1]}, {"elements": [2]}]
-    monkeypatch.setattr(http._client, "request", lambda *a, **k: httpx.Response(200, json=replies.pop(0)))
-    ask = lambda: http.request_json("POST", "https://x.example", service="OpenStreetMap", data={"data": "q"}, cache_dir=tmp_path)  # noqa: E731
-    assert "remark" in ask()
-    assert ask() == ask() == {"elements": [1]}
+    calls = []
+    pts = [{"osm_id": "n1", "lat": 0, "lon": 0, "tags": {"healthcare": "hospital", "amenity": "clinic", "name": "A"}},
+           {"osm_id": "n2", "lat": 0, "lon": 0, "tags": {"amenity": "school"}}]
+    monkeypatch.setattr(osm, "points", lambda bbox, sels, budget: calls.append(sels) or pts)
+    got = lifeline.facilities_for([0, 0, 1, 1], ["hospital", "clinic", "school"], [])
+    assert len(calls) == 1 and [(f["id"], f["type"], f["name"]) for f in got] == [("n1", "hospital", "A"), ("n2", "school", "School")]
 
 
 def test_lifeline_level_grows_with_the_share_cut_off():

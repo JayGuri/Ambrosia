@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
+import httpx
 from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape
 from shapely.ops import linemerge, polygonize, unary_union
 
 from app.config import get_settings
-from app.services.http import UpstreamError, download, iter_features, request_json
+from app.services.http import UpstreamError, _client, download, iter_features, request_json
 
 log = logging.getLogger(__name__)
 
@@ -23,33 +27,78 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
            "https://z.overpass-api.de/api/interpreter")
 
 
+HEDGE_S = 12.0  # how long one mirror may stay silent before a second is asked alongside it
+
+
+def _ask(url: str, query: str, timeout: float) -> bytes:
+    """One mirror's reply, undecoded. Raises UpstreamError for anything that is not a complete answer: mirrors also
+    report overload as an HTML page, and timeouts as a 200 whose closing `remark` says the data is partial."""
+    try:
+        resp = _client.post(url, data={"data": query}, timeout=timeout)
+    except httpx.HTTPError as exc:
+        raise UpstreamError("OpenStreetMap", type(exc).__name__) from exc
+    raw = resp.content
+    if resp.status_code != 200:
+        raise UpstreamError("OpenStreetMap", f"HTTP {resp.status_code}")
+    if not raw.lstrip()[:1] == b"{" or not raw.rstrip()[-1:] == b"}":
+        raise UpstreamError("OpenStreetMap", "not a JSON reply")
+    if b'"remark"' in raw[-2000:] and b"runtime error" in raw[-2000:]:
+        raise UpstreamError("OpenStreetMap", "the query timed out")
+    return raw
+
+
 def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, Any]:
     """Run an Overpass QL query, cycling through the public mirrors until one answers or `budget` seconds pass.
 
-    The mirrors fail in bursts (all three can return 502 within seconds), so after each full pass we wait a little
-    longer before the next one instead of giving up early. Responses are cached on disk."""
-    cache = get_settings().http_cache / "overpass"
+    A mirror that fails is replaced at once; one that is merely silent gets company after HEDGE_S, and the first
+    complete reply wins. At most two requests are open, and only the winner is decoded, which keeps memory flat.
+    Mirrors fail in bursts, so after a full pass we wait a little longer before the next. Replies are cached on disk."""
+    path = get_settings().http_cache / "overpass" / f"{hashlib.sha1(query.encode(), usedforsecurity=False).hexdigest()}.json"
+    if path.exists():
+        return json.loads(path.read_bytes())
     deadline = time.monotonic() + budget
-    last: Exception | None = None
-    pause = 4.0
-    while True:
-        for url in MIRRORS:
-            remaining = deadline - time.monotonic()
-            if remaining < 5:
-                raise last if isinstance(last, UpstreamError) else UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
+    last = UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
+    asked: dict[Future, str] = {}
+
+    def reply(wait_s: float) -> dict[str, Any] | None:
+        """The first complete reply within wait_s. None once a request has failed or the time is up."""
+        nonlocal last
+        done, _ = wait(asked, timeout=max(0.0, wait_s), return_when=FIRST_COMPLETED)
+        raw = None
+        for f in done:
+            url = asked.pop(f)
             try:
-                out = request_json("POST", url, service="OpenStreetMap", data={"data": query}, cache_dir=cache,
-                                   retries=0, timeout=min(timeout, remaining))
-            except (UpstreamError, ValueError) as exc:  # ValueError: mirror returned an HTML error page
+                raw = raw or f.result()
+            except UpstreamError as exc:
                 log.info("overpass mirror %s failed: %s", url, exc)
                 last = exc
-                continue
-            if out.get("remark") and "runtime error" in out["remark"]:
-                last = UpstreamError("OpenStreetMap", out["remark"][:160])
-                continue
-            return out
-        time.sleep(max(0.0, min(pause, deadline - time.monotonic() - 5)))
-        pause = min(pause * 2, 30)
+        if raw is None:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(raw)
+        return json.loads(raw)
+
+    pool = ThreadPoolExecutor(2, thread_name_prefix="overpass")
+    try:
+        pause = 4.0
+        while True:
+            for url in MIRRORS:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise last
+                if url in asked.values():
+                    continue
+                asked[pool.submit(_ask, url, query, min(timeout, remaining))] = url
+                if out := reply(min(HEDGE_S, remaining) if len(asked) < 2 else remaining):
+                    return out
+            nap = max(0.0, min(pause, deadline - time.monotonic()))
+            if not asked:
+                time.sleep(nap)
+            elif out := reply(nap):
+                return out
+            pause = min(pause * 2, 30)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _bb(bbox: list[float]) -> str:
@@ -184,10 +233,10 @@ def grid_units(bbox: list[float], target: int = 25) -> list[dict[str, Any]]:
             for r in range(rows) for c in range(cols)]
 
 
-def points(bbox: list[float], selectors: list[str]) -> list[dict[str, Any]]:
+def points(bbox: list[float], selectors: list[str], budget: float = 150) -> list[dict[str, Any]]:
     """Nodes/ways/relations matching any `[k=v]` selector, as points (ways and relations at their centre)."""
     body = "".join(f"nwr{sel}({_bb(bbox)});" for sel in selectors)
-    data = overpass(f"[out:json][timeout:90];({body});out center tags;")
+    data = overpass(f"[out:json][timeout:90];({body});out center tags;", budget=budget)
     out = []
     for el in data.get("elements", []):
         lat = el.get("lat", el.get("center", {}).get("lat"))
