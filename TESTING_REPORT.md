@@ -7,11 +7,11 @@ State on 22 December 2026, branch `revival`.
 | Suite | Command | Result |
 |---|---|---|
 | Backend lint | `cd backend && ruff check .` | clean |
-| Backend tests | `cd backend && pytest -q` | **144 passed**, 1 `live` deselected |
+| Backend tests | `cd backend && pytest -q` | **146 passed**, 1 `live` deselected |
 | Backend coverage | `pytest --cov=app` | **83 %** of `app/`; **90 %** excluding the live-network adapters (`http`, `osm`, `pc`, `places`: 24–38 %, exercised by live runs) |
 | Live detection | `pytest -q -m live` | `test_live_sindh_2022` passes against Planetary Computer |
 | Frontend lint | `npm run lint` | clean |
-| Frontend tests | `npm test` | **37 passed** (API client, report map, guard, session, validation, area limits, outline handoff) |
+| Frontend tests | `npm test` | **38 passed** (API client, report map, guard, session, validation, area limits, outline handoff) |
 | Frontend build | `npm run build` | passes |
 | Dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
 | E2E smoke | `npm run e2e` | 4 specs: landing, inline login validation, guard redirect, 404 |
@@ -61,7 +61,7 @@ Run in a browser (Playwright) against the dev and production builds, with real d
 
 - **CI.** It has never run, because nothing has been pushed.
 - **Lighthouse scores.** Not measured.
-- **A live E2E journey spec.** The journey was walked by hand, not scripted.
+- **A repeatable live journey spec.** A scripted journey ran on the live site on 23 December 2026 (sign-up, analyses, PDF, sharing, privacy between accounts, password change, deletion); only the four offline checks are in CI.
 - **Google OAuth and Razorpay checkout against real accounts.** The disabled paths and signature logic are tested; the live providers are not.
 
 ## Known limitations surfaced by testing

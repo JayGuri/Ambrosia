@@ -11,7 +11,7 @@ test('landing loads', async ({ page }) => {
   const errors = []; page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'AMBROSIA', level: 1 })).toBeVisible()
-  await expect(page.getByText('Four analyses, one workspace.')).toBeVisible()
+  await expect(page.getByText('Four questions that matter in a flood.')).toBeVisible()
   expect(errors).toEqual([])
 })
 test('login validates inline', async ({ page }) => {

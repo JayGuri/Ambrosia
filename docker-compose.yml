@@ -1,5 +1,5 @@
 # Production-like stack: the app image plus Postgres.  JWT_SECRET=$(openssl rand -base64 48) docker compose up --build
-# Optional keys (Google sign-in, Razorpay, Anthropic) go in backend/.env; see backend/.env.example.
+# Optional keys (Google sign-in, SMTP, Razorpay) go in backend/.env; see backend/.env.example.
 services:
   app:
     build: .

@@ -1,3 +1,5 @@
+> Historical record from 22 December 2026. The issues below describe an earlier version; see [IMPLEMENTATION_LOG.md](../../IMPLEMENTATION_LOG.md) for what changed.
+
 # AMBROSIA — Independent product review, round 1
 
 Reviewed against the production build at http://localhost:8020 on 2026-12-22. Viewports walked: 1440×900 and 390×844. 768×1024 was not walked (see section 5). Screenshots are in `.playwright-mcp/` with the prefix `r1-`.

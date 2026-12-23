@@ -201,6 +201,19 @@ def test_overpass_keeps_cycling_mirrors_within_its_budget(monkeypatch):
     assert clock[0] <= 60
 
 
+def test_a_timed_out_overpass_reply_is_not_cached(monkeypatch, tmp_path):
+    """Overpass reports a timeout as 200 with a remark. Cached, it would come back on every retry."""
+    import httpx
+
+    from app.services import http
+
+    replies = [{"elements": [], "remark": "runtime error: Query timed out"}, {"elements": [1]}, {"elements": [2]}]
+    monkeypatch.setattr(http._client, "request", lambda *a, **k: httpx.Response(200, json=replies.pop(0)))
+    ask = lambda: http.request_json("POST", "https://x.example", service="OpenStreetMap", data={"data": "q"}, cache_dir=tmp_path)  # noqa: E731
+    assert "remark" in ask()
+    assert ask() == ask() == {"elements": [1]}
+
+
 def test_lifeline_level_grows_with_the_share_cut_off():
     from app.services.lifeline import level_for
     s = lambda cut, lim, total=48: {"total": total, "cut_off": cut, "limited": lim}  # noqa: E731

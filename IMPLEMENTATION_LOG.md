@@ -8,7 +8,7 @@ Read the legacy system end to end: a static React landing page with a Spline sce
 
 Purpose kept: flood intelligence for a chosen place: where the water is, whether a flood is coming, who is most exposed, and which critical services are cut off.
 
-## 2. Frontend rebuild (second agent, merged) — `e009303` … `1cb07ab`
+## 2. Frontend rebuild (merged) — `e009303` … `1cb07ab`
 
 React Router SPA with a Cesium globe on keyless CARTO imagery, a single API client with a uniform error shape, guarded routes, landing (the scroll film kept, lazy and reduced-motion aware), auth, workspace, archive, report with PDF export, account, methodology, 404. Vitest, a Playwright smoke spec and ESLint. Spline, mock data and dead code removed.
 
@@ -63,7 +63,7 @@ All fixed with tests where the logic allowed.
 
 ## 9. Review round 1 fixes — `4fee580` … `4156108`
 
-An independent reviewer walked the production build as a first-time user (`reviews/round-1.md`); `plans/2026-12-22-round-1.md` grouped the 35 findings into workstreams A–K.
+An independent reviewer walked the production build as a first-time user (`docs/history/round-1-review.md`); `docs/history/round-1-plan.md` grouped the 35 findings into workstreams A–K.
 
 - **A. Jobs:** polling reconnects after a dropped connection; runs can be cancelled; elapsed time is shown; failures caused by an upstream outage refund the run (at most 5 a day per user); at most 3 queued or running jobs per user.
 - **B. Numbers:** the forecast is a "flood signal" out of 100, never a probability; risk splits into structural and rain points; a what-if lifeline circle is labelled "Scenario"; titles carry the place and date window; dates are en-GB throughout.
@@ -79,7 +79,7 @@ An independent reviewer walked the production build as a first-time user (`revie
 
 ## Round 2 (22 Dec 2026)
 
-Findings in `reviews/round-2.md`. All 15 addressed except R2-11 (the phone sheet already opens at 42%; unchanged).
+Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the phone sheet already opens at 42%; unchanged).
 
 - **Memory:** radar and terrain read from overviews; national boundary files decoded one feature at a time (India's sub-districts took ~300 MB as Python objects); two malloc arenas.
 - **Basemap:** CARTO's tiles now need an API key. Without a Cesium token the globe uses NASA GIBS, then OpenStreetMap when zoomed in. OSM's servers are for light use only.
@@ -104,7 +104,16 @@ Findings in `reviews/round-2.md`. All 15 addressed except R2-11 (the phone sheet
 - Fixed: archive rows ran off the screen on phones, with the delete button over the text. Report and result headings no longer repeat the analysis name.
 - README rewritten around real results.
 
+## Final check (23 December 2026)
+
+- Google sign-in is live and returns people to the page they asked for.
+- Fixed: deleting an account or signing out everywhere left the page thinking someone was signed in, and it crashed.
+- Fixed: a timed-out OpenStreetMap reply was cached, so retries read the same failure back.
+- Forecast briefings leave out drivers that read as contradictions; the report's table still lists them.
+- The landing page and README say that the free server uses coarser pixels, so the Larkana example gives a different figure there.
+- The browser smoke tests run in CI.
+
 ## Open
 
 - Legacy directories (`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json`) are kept until the owner approves removal. The Mongo → SQL user migration is not built.
-- A live E2E journey spec.
+- A repeatable live journey spec in CI.

@@ -1,12 +1,14 @@
+> Historical record from 22 December 2026. The issues below describe an earlier version; see [IMPLEMENTATION_LOG.md](../../IMPLEMENTATION_LOG.md) for what changed.
+
 # Round 1 plan: fix the review, make it deployable for free
 
-Source: [reviews/round-1.md](../reviews/round-1.md) (35 findings) plus the free-tier measurements below. Execution is native (one implementer), then a fresh review round against the rebuilt site. Items are ordered by harm to a real user; each names the findings it closes.
+Source: [round-1-review.md](round-1-review.md) (35 findings) plus the free-tier measurements below. Execution is native (one implementer), then a fresh review round against the rebuilt site. Items are ordered by harm to a real user; each names the findings it closes.
 
 ## Global constraints
 - No fake, simulated or placeholder data. A failure is shown as a failure with its reason.
 - Free tiers only. Anything needing a paid service is off by default and hidden until configured.
 - Every behaviour change carries a test (pytest or Vitest); UI changes are checked in a real browser at 390, 768 and 1440 px.
-- No co-author trailers. Nothing is pushed or deployed without the owner's go-ahead.
+- Nothing is pushed or deployed without the owner's go-ahead.
 
 ## Free-tier facts measured (22 Dec)
 - 512 MB / 0.1 CPU container: one detection OOM-killed the server (exit 137) before memory-aware compositing; startup took 42 s.

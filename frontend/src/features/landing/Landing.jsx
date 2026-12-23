@@ -115,7 +115,7 @@ export default function Landing() {
           <p className="label">A real run</p>
           <h2 id="example" className="display mt-2 max-w-3xl text-4xl sm:text-5xl">Larkana, Sindh: the 2022 floods.</h2>
           <p className="mt-4 max-w-2xl text-mute">Reference period 1 to 30 June 2022, checked 25 August to 10 September 2022. Six Sentinel-1 scenes on each side, about 45 m pixels. This is the panel the tool produced, unedited.</p>
-          <p className="mt-3 max-w-2xl text-sm text-faint">Results depend on the periods chosen. Run later in September, as the water receded, the same district shows far less flooding. <Link className="text-gold underline-offset-4 hover:underline" to="/methodology#limitations">Why</Link></p>
+          <p className="mt-3 max-w-2xl text-sm text-faint">Results depend on the periods and the pixel size. This free server uses about 80 m pixels for an area this size, so the same run here finds about 974 km². Run later in September, as the water receded, the same district shows far less flooding. <Link className="text-gold underline-offset-4 hover:underline" to="/methodology#limitations">Why</Link></p>
           <LinkButton to="/app?example=larkana-2022" variant="ghost" className="mt-5">Try this run</LinkButton>
           <figure className="mt-8">
             <img src="/larkana-2022.webp" width="1080" height="466" loading="lazy" className="w-full border border-hair" alt="Four radar panels of Larkana District: before, after, the change between them, and the detected flood in cyan covering large parts of the plains either side of the Indus." />

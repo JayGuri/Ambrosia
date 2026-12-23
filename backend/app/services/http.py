@@ -91,7 +91,8 @@ def request_json(
             if resp.status_code >= 400:
                 raise UpstreamError(service, f"HTTP {resp.status_code}: {resp.text[:160]}")
             payload = resp.json()
-            if cache_dir is not None:
+            # Overpass reports a timeout as 200 with a `remark` and partial data: caching it would repeat the failure.
+            if cache_dir is not None and not (isinstance(payload, dict) and payload.get("remark")):
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 _cache_path(cache_dir, key).write_text(json.dumps(payload), encoding="utf-8")
             return payload

@@ -14,7 +14,7 @@
 - Every analysis endpoint is authenticated, owner-scoped and quota-limited.
 - Every external HTTP call has an explicit timeout, retries on 429/5xx (max 3, backoff), sends a descriptive `User-Agent`, and caches static data on disk.
 - Areas are computed geodesically (`cos φ` corrected).
-- No Claude co-author trailer on commits (user rule). Commit at the end of every task.
+- Commit at the end of every task.
 
 ## Review focus (failure modes tested explicitly)
 1. **No Sentinel-1 scenes** in a window → `failed` with `code=no_scenes` and a message suggesting wider windows, never a zero-flood "success".
@@ -22,16 +22,6 @@
 3. **Upstream outage** (Planetary Computer / Open-Meteo / Overpass 5xx or timeout) → `failed` with `upstream_unavailable`; the job never hangs; the UI offers retry.
 4. **No OSM admin units / no roads / no facilities** → an explained empty state or fallback, never a crash.
 5. **Session expiry mid-poll** → redirect to login with `next`; the job keeps running server-side.
-
-## Agent ownership (max two agents)
-| Agent | Owns (exclusive write) |
-|---|---|
-| **A1 — Lead: backend, ML, integration, QA** (main session) | `backend/**`, `Dockerfile`, `docker-compose.yml`, `.github/**`, root docs, removal of legacy dirs |
-| **A2 — Frontend / UX** (one subagent, worktree branch) | `frontend/**` |
-
-A2 builds against ARCHITECTURE §4. Contract changes go through A1, who edits `ARCHITECTURE.md` first. A1 reviews and merges A2's branch.
-
----
 
 ## M0 — Repository hygiene
 - [x] Branch `revival` from `origin/main`; env files backed up outside the repo (`../_env_backup_2026-12-21/`).
@@ -104,7 +94,7 @@ A2 builds against ARCHITECTURE §4. Contract changes go through A1, who edits `A
 - [x] Security headers (CSP incl. Cesium/tile hosts, HSTS in prod), CORS = `FRONTEND_URL`, body size limit. — *`test_spa_is_served_with_a_content_security_policy`; 0 console messages on a production build*
 - [x] `ruff` clean; `pytest` green; coverage ≥ 80 % on `app/` excluding live-network adapters. — *83 % of `app/`, 90 % without the live-network adapters (http, osm, pc, places)*
 
-## M8 — Frontend rebuild (A2)
+## M8 — Frontend rebuild 
 - [x] Router per ARCHITECTURE §6; `api/client.js`; session from `/auth/me`; guarded routes; Vite proxy; Spline, mocks and dead code removed; design tokens (ink/gold/ivory + `Level` scale).
 - [x] Landing: scroll film kept (lazy, progressive, lighter frames, reduced-motion fallback), real product sections, pricing from `/billing/plans`.
 - [x] Auth pages with inline and server field errors; Google button only if enabled. — *`Auth.test.jsx`*
@@ -116,7 +106,7 @@ A2 builds against ARCHITECTURE §4. Contract changes go through A1, who edits `A
 **Accept:** build with no non-lazy chunk > 600 kB · `npm audit --omit=dev` 0 critical/high · Lighthouse a11y ≥ 90 on landing/login.
 
 ## M9 — Integration, E2E, deploy
-- [x] Merge A2. Journey: signup → detection (Sindh 2022) → flood on globe → lifeline from that detection → risk → forecast → archive → report PDF → logout. — *verified: signup, detection, flood on globe, lifeline from the detection, risk with observed flooding, archive, report PDF, forecast (logout by `test_signup_me_logout_cycle`)*
+- [x] Journey: signup → detection (Sindh 2022) → flood on globe → lifeline from that detection → risk → forecast → archive → report PDF → logout. — *verified: signup, detection, flood on globe, lifeline from the detection, risk with observed flooding, archive, report PDF, forecast (logout by `test_signup_me_logout_cycle`)*
 - [ ] Playwright E2E (auth/guard offline; analysis journey tagged `@live`). — *offline smoke spec exists; the `@live` analysis journey is not written*
 - [x] Multi-stage `Dockerfile` + `docker-compose.yml` (app + Postgres); verified with `docker compose up`. — *image smoke-tested; compose with Postgres ran a lifeline end to end*
 - [ ] CI: ruff, pytest (offline), vitest, build, npm audit. — *workflow written (ruff, pytest, lint, vitest, build, npm audit, image smoke); it has not run because nothing is pushed*

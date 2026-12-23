@@ -172,7 +172,11 @@ def forecast(place: str, result: dict) -> dict[str, Any]:
     wettest = max(days, key=lambda d: d["precip_72h_mm"])
     bullets = [f"Wettest 3-day spell: {wettest['precip_72h_mm']:.0f} mm by {_d(wettest['date'])}."
                if wettest["precip_72h_mm"] >= 1 else "No meaningful rain is forecast in the next 7 days."]
-    for drv in result["drivers"][:3]:
+    # A few model effects run against intuition ("far above usual ... lowers the signal"). They stay in the report's
+    # full driver table; the short briefing lists the ones that explain the headline.
+    plain = [d for d in result["drivers"]
+             if not (d["percentile"] > 65 and d["direction"] == "down" or d["percentile"] < 35 and d["direction"] == "up")]
+    for drv in plain[:3]:
         verb = "raises" if drv["direction"] == "up" else "lowers"
         bullets.append(f"{drv['label']}: {drv['value']:g} {drv['unit']}, {_usual(drv['percentile'])}. This {verb} the signal.")
     river = result["river"]

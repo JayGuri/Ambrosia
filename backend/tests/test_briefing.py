@@ -39,3 +39,14 @@ def test_risk_scores_add_up_and_round_once():
     assert any(f"adds {s['rain_points']} of Shirol's {s['score']} points" in x and "22 Dec – 24 Dec 2026" in x
                for x in b["bullets"])
     assert any("not safe" in c for c in b["caveats"])
+
+
+def test_forecast_briefing_leaves_out_drivers_that_contradict_themselves():
+    drv = {"label": "Wettest day in last 7", "value": 56.5, "unit": "mm"}
+    out = {"peak": {"date": "2026-12-24", "probability": 0.47, "level": "moderate"},
+           "days": [{"date": "2026-12-24", "precip_72h_mm": 120.0, "discharge_ratio": None}],
+           "drivers": [{**drv, "percentile": 98, "direction": "down"}, {**drv, "label": "Rain, last 3 days", "percentile": 97, "direction": "up"}],
+           "river": {"has_river": False}}
+    text = " ".join(briefing.forecast("Makassar", out)["bullets"])
+    assert "Rain, last 3 days" in text and "raises" in text
+    assert "Wettest day in last 7" not in text and "lowers" not in text

@@ -64,6 +64,8 @@ Each analysis comes with a written briefing, its caveats, a map, a PDF, GeoJSON 
 | **Risk**, Kolhapur, clipped to the district outline | Shirol ranks first, among the worst hit in the 2019 floods |
 | **Forecast**, 1,400 real flood events, tested on events it had not seen | ROC-AUC **0.733**, against 0.706 for 3-day rain alone |
 
+The detection figure used 45 m pixels. The free live server uses about 80 m for an area this size, to fit in 512 MB, and finds about 974 km² for the same dates.
+
 The forecast's gain over simply watching the rain is modest, and we say so in the app. Its score is a signal, not the chance of a flood. Detection has been compared across wet and dry years, not yet against an independent flood map. Details: [TESTING_REPORT.md](TESTING_REPORT.md) and the [model card](backend/ml/MODEL_CARD.md).
 
 ## How it works
@@ -171,9 +173,10 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 144 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 146 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
-cd frontend && npm run lint && npm test && npm run build   # 37 tests
+cd frontend && npm run lint && npm test && npm run build   # 38 tests
+cd frontend && npx playwright install chromium && npm run e2e   # 4 browser checks
 ```
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs all of the above except the live test, then builds the Docker image and smoke-tests it.
@@ -212,6 +215,12 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 
 ## Repository notes
 
-`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/` and `vercel.json` are the original hackathon services, kept for reference. Their functionality has been rebuilt in `backend/`; they are not used by the app or the image.
+`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/GLOBE_FLOOD_DETECTION_INTEGRATION.md` and `vercel.json` are the original hackathon services, kept for reference. Their functionality has been rebuilt in `backend/`; they are not used by the app or the image.
+
+[MASTER_PLAN.md](MASTER_PLAN.md), [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md), [PROJECT_AUDIT.md](PROJECT_AUDIT.md) and `docs/history/` record how the project was rebuilt.
+
+## Credits
+
+Ambrosia began in 2026 as Team LastStraw's entry to the HackX hackathon. Thanks to [everyone who contributed](https://github.com/JayGuri/Ambrosia/graphs/contributors), and to the public data providers listed above.
 
 No licence has been chosen yet, so the usual copyright rules apply. Ask the owner before reusing the code.

@@ -26,6 +26,13 @@ describe('RequireAuth', () => {
     setup('/app')
     expect(screen.getByText('secret')).toBeInTheDocument()
   })
+  it('treats clearing the user as signing out (account deleted, signed out everywhere)', () => {
+    useSession.setState({ status: 'authed', user: { id: '1' } })
+    useSession.getState().setUser(null)
+    expect(useSession.getState().status).toBe('anon')
+    setup('/app')
+    expect(screen.queryByText('secret')).toBeNull()
+  })
   it('waits while the session loads', () => {
     useSession.setState({ status: 'loading', user: null })
     setup('/app')
