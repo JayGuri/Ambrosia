@@ -102,3 +102,6 @@ reconnects two health units.
 journey (159 s before). Neither journey was fully clean: screenshots of the globe timed out on three steps in the first and
 on one in the second, after the results had loaded. The test browser draws without a graphics card, at about 5 frames a
 second; the same detection result ran at 60 frames a second on ordinary Intel graphics.
+
+**Live site** (`c986345`, one full journey on a real graphics card): every step passed, from sign-up to deleting the account.
+Forecast 31 s, lifeline 21 s, district risk 105 s, detection 83 s. The only error logged was the normal 401 before signing in.
