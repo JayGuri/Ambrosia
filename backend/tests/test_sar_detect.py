@@ -93,3 +93,22 @@ def test_briefing_preposition_follows_clipping():
     from app.services import briefing
     assert briefing.where({"name": "Larkana District", "boundary": {"type": "Polygon"}}) == "in Larkana District"
     assert briefing.where({"name": "Larkana District"}) == "around Larkana District"
+
+
+def test_shallow_and_narrow_water_is_kept():
+    pre = np.full((200, 200), -9.0, dtype="float32")
+    post = pre.copy()
+    post[20:60, 20:60] = -14.5      # wind-roughened or shallow: 5 dB darker, but not as dark as calm water
+    post[100:102, 20:180] = -20     # a flooded channel two pixels wide
+    zeros = np.zeros_like(pre)
+    flood = d.detect(pre, post, zeros, zeros).flood
+    assert flood[21:59, 21:59].all() and flood[100:102, 21:179].all()
+    assert flood.sum() < 1.02 * (40 * 40 + 2 * 160)
+
+
+def test_majority_filter_cannot_spill_into_excluded_pixels():
+    pre, post = scene()
+    occ = np.zeros_like(pre)
+    occ[80, :] = 90                  # a permanent stream one pixel wide through the flood
+    det = d.detect(pre, post, occ, np.zeros_like(pre))
+    assert not det.flood[80].any() and det.flood[79, 50:130].all()

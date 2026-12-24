@@ -58,12 +58,12 @@ def pick_scenes(pre: list[dict], post: list[dict], bbox: list[float]) -> tuple[l
     return sorted(a, key=cover, reverse=True)[:MAX_SCENES], sorted(b, key=cover, reverse=True)[:MAX_SCENES], orbit
 
 
-def composite(items: list[dict], grid: Grid, on_scene, workers: int = 4) -> np.ndarray:
-    """Median of linear VV backscatter across scenes, in dB."""
+def composite(items: list[dict], grid: Grid, on_scene, workers: int = 4, band: str = "vv") -> np.ndarray:
+    """Median of linear backscatter across scenes, in dB."""
     stack = np.empty((len(items), grid.height, grid.width), dtype="float32")  # filled in place: no second copy
 
     def one(k: int) -> None:
-        stack[k] = read(pc.signed_href(items[k], "vv"), grid, resampling=Resampling.average)
+        stack[k] = read(pc.signed_href(items[k], band), grid, resampling=Resampling.average)
         on_scene()
 
     with ThreadPoolExecutor(workers) as pool:

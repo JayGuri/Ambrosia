@@ -115,14 +115,14 @@ export default function Landing() {
           <p className="label">A real run</p>
           <h2 id="example" className="display mt-2 max-w-3xl text-4xl sm:text-5xl">Larkana, Sindh: the 2022 floods.</h2>
           <p className="mt-4 max-w-2xl text-mute">Reference period 1 to 30 June 2022, checked 25 August to 10 September 2022. Six Sentinel-1 scenes on each side, about 45 m pixels. This is the panel the tool produced, unedited.</p>
-          <p className="mt-3 max-w-2xl text-sm text-faint">Results depend on the periods and the pixel size. This free server uses about 80 m pixels for an area this size, so the same run here finds about 974 km². Run later in September, as the water receded, the same district shows far less flooding. <Link className="text-gold underline-offset-4 hover:underline" to="/methodology#limitations">Why</Link></p>
+          <p className="mt-3 max-w-2xl text-sm text-faint">Results depend on the periods and the pixel size. This free server uses about 80 m pixels for an area this size, so the same run here finds about 1,372 km². Run later in September, as the water receded, the same district shows less flooding. <Link className="text-gold underline-offset-4 hover:underline" to="/methodology#limitations">Why</Link></p>
           <LinkButton to="/app?example=larkana-2022" variant="ghost" className="mt-5">Try this run</LinkButton>
           <figure className="mt-8">
-            <img src="/larkana-2022.webp" width="1080" height="466" loading="lazy" className="w-full border border-hair" alt="Four radar panels of Larkana District: before, after, the change between them, and the detected flood in cyan covering large parts of the plains either side of the Indus." />
+            <img src="/larkana-2022.webp" width="1080" height="474" loading="lazy" className="w-full border border-hair" alt="Four radar panels of Larkana District: before, after, the change between them, and the detected flood in cyan covering large parts of the plains either side of the Indus." />
             <figcaption className="mt-2 text-xs text-faint">Contains modified Copernicus Sentinel data 2022, processed by Ambrosia.</figcaption>
           </figure>
           <dl className="mt-8 grid grid-cols-2 gap-px bg-white/[0.07] sm:grid-cols-4">
-            {[['1,122 km²', 'newly flooded land'], ['23.1%', 'of observed land'], ['Severe', 'flood level'], ['−3.17 dB', 'threshold, set automatically']].map(([v, l]) => (
+            {[['1,487 km²', 'newly flooded land'], ['30.6%', 'of observed land'], ['Severe', 'flood level'], ['−3.00 dB', 'threshold, set automatically']].map(([v, l]) => (
               <div key={l} className="bg-ink p-5"><dt className="sr-only">{l}</dt><dd><span className="block font-mono text-2xl text-gold">{v}</span><span className="text-sm text-mute">{l}</span></dd></div>
             ))}
           </dl>

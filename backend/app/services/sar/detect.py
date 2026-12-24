@@ -14,9 +14,12 @@ from scipy import ndimage
 
 from app.services.raster import Grid
 
-THRESHOLD_RANGE = (-6.0, -1.5)  # dB; Otsu results outside this are not a credible flood/no-flood split
+# Both limits were chosen on the validation tiles of Sen1Floods11 and checked on its test tiles, see
+# validation/sen1floods11.py. Asking for more than a 3 dB drop, or for the -15 dB of calm open water, missed much
+# shallow, windy or partly covered water.
+THRESHOLD_RANGE = (-3.0, -1.5)  # dB
 FIXED_THRESHOLD = -3.0
-POST_WATER_MAX_DB = -15.0       # open water in C-band VV is typically below about -15 dB
+POST_WATER_MAX_DB = -14.0       # -13 found a little more, but saw floods on bare US farmland in quiet months
 PERMANENT_OCCURRENCE = 50.0     # JRC: water in more than half of all observations since 1984
 MAX_SLOPE_DEG = 5.0
 
@@ -73,8 +76,9 @@ def detect(pre_db: np.ndarray, post_db: np.ndarray, occurrence: np.ndarray, slop
     steep = np.nan_to_num(slope, nan=0.0) > MAX_SLOPE_DEG
     with np.errstate(invalid="ignore"):
         raw = valid & (diff < threshold) & (post_db < POST_WATER_MAX_DB) & ~permanent & ~steep
-    # Speckle control: open with a 3x3 cross, then drop specks smaller than min_pixels.
-    flood = ndimage.binary_opening(raw, structure=ndimage.generate_binary_structure(2, 1))
+    # Speckle control: each pixel follows the majority of its 3x3 block, then specks below min_pixels go. Unlike a
+    # morphological opening, this keeps narrow water and fills single-pixel holes.
+    flood = (ndimage.uniform_filter(raw.astype("float32"), 3, mode="constant") > 0.5) & valid & ~permanent & ~steep
     labels, n = ndimage.label(flood, structure=np.ones((3, 3)))
     if n:
         sizes = ndimage.sum_labels(flood, labels, index=np.arange(1, n + 1))

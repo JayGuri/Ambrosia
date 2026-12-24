@@ -74,7 +74,9 @@ def detection(place: str, stats: dict, severity: str, confidence: dict, depth: d
         bullets.append(f"That is {abs(comparison['change_pct']):.0f}% {sign} flooding than your previous detection "
                        f"of this area ({comparison['previous_flood_km2']:,.1f} km²).")
     bullets.append(f"Confidence: {confidence['level']}. {confidence['reasons'][0]}")
-    caveats = ["Radar sees open water. Flooding under dense forest canopy or between tall buildings can be missed.",
+    caveats = ["Treat the area as a minimum. Checked against hand-drawn maps of 10 floods, about 4 in 5 pixels marked as "
+               "flood were right, but only about 2 in 5 newly flooded pixels were found: radar misses shallow water and "
+               "water under plants or between buildings.",
                f"Resolution is about {stats['resolution_m']:.0f} m, so features smaller than a few pixels are not mapped.",
                "The result depends on the periods chosen: water that has started to recede, or a reference period that "
                "was already wet, lowers it. Compare runs that use the same periods."]

@@ -59,14 +59,15 @@ Each analysis comes with a written briefing, its caveats, a map, a PDF, GeoJSON 
 
 | Check | Result |
 |---|---|
-| **Detection**, Larkana District, 2022 floods | 1,122 km² newly flooded, 23.1 % of the land seen |
-| **Detection**, same small area in a dry year | 0.07 km² in 2021, against 369 km² in 2022 |
+| **Detection**, Larkana District, 2022 floods | 1,487 km² newly flooded, 30.6 % of the land seen |
+| **Detection**, against hand-drawn maps of 10 floods ([Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11), tiles not used for tuning) | **81 %** of marked pixels right, **39 %** of new flood water found: read the area as a minimum |
+| **Detection**, same small area in a dry year | 0.4 km² in May 2021, against 461 km² in the 2022 flood |
 | **Risk**, Kolhapur, clipped to the district outline | Shirol ranks first, among the worst hit in the 2019 floods |
 | **Forecast**, 1,400 real flood events, tested on events it had not seen | ROC-AUC **0.733**, against 0.706 for 3-day rain alone |
 
-The detection figure used 45 m pixels. The free live server uses about 80 m for an area this size, to fit in 512 MB, and finds about 974 km² for the same dates.
+The detection figure used 45 m pixels. The free live server uses about 80 m for an area this size, to fit in 512 MB, and finds about 1,372 km² for the same dates.
 
-The forecast's gain over simply watching the rain is modest, and we say so in the app. Its score is a signal, not the chance of a flood. Detection has been compared across wet and dry years, not yet against an independent flood map. Details: [TESTING_REPORT.md](TESTING_REPORT.md) and the [model card](backend/ml/MODEL_CARD.md).
+The forecast's gain over simply watching the rain is modest, and we say so in the app. Its score is a signal, not the chance of a flood. Detection misses shallow water and water under plants; [validation/sen1floods11.py](backend/validation/sen1floods11.py) repeats the comparison. Details: [TESTING_REPORT.md](TESTING_REPORT.md) and the [model card](backend/ml/MODEL_CARD.md).
 
 ## How it works
 

@@ -136,6 +136,10 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - New: lifeline ranks which flooded roads to reopen first, by the facilities each stretch reconnects per kilometre cleared.
 - Uploads are limited per user, in number and size, and count from the moment they start, so nobody can crowd others out.
 - The browser asks for a place's outline first; from the server's shared address that request nearly always failed.
+- A live test on Delhi (754,000 road points) ran the 512 MB server out of memory. Reading roads now peaks 120 MB lower,
+  freed memory goes back to the system after each run, and closed roads are drawn up to a stated cap of 4,000.
+- Detection was compared with hand-drawn flood maps (Sen1Floods11) for the first time. It found too little, so its limits were
+  reset on the validation tiles, held back where quiet months showed false floods, and scored on the test tiles.
 - Wording fixed after a run on a real flood: headlines name only the facility types that were found, and unnamed roads read as such.
 
 ## Open
