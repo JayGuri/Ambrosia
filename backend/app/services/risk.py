@@ -207,6 +207,9 @@ def find_units(place: dict[str, Any], caveats: list[str]) -> tuple[Any, list[dic
     return None, osm.grid_units(bbox), "grid cell", "grid"
 
 
+HOSPITALS = ['["amenity"="hospital"]', '["healthcare"="hospital"]']
+
+
 @jobs.register("risk")
 def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     bbox = params["place"]["bbox"]
@@ -256,7 +259,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         caveats.append("The rain forecast could not be fetched, so forecast rain is left out of the hazard score.")
     ctx.report("Counting hospitals", 0.88)
     try:
-        hospitals_pts = osm.points(bbox, ['["amenity"="hospital"]', '["healthcare"="hospital"]'])
+        hospitals_pts = osm.points(bbox, HOSPITALS, visitor=ctx.user_id, caveats=caveats)
     except UpstreamError:
         hospitals_pts = None
         caveats.append("Hospital locations could not be fetched; vulnerability uses population on low-lying land only.")
@@ -293,7 +296,8 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     result = {"admin_level": admin_level, "unit_label": unit_label, "boundary_source": source,
               "districts_file": "districts.geojson",
               "districts": districts, "weights": WEIGHTS,
-              "rain_window": rain_window, **({"flood_source": observed[1]} if observed else {}),
+              "rain_window": rain_window, "map_from_browser": osm.BROWSER_MAP in caveats,
+              **({"flood_source": observed[1]} if observed else {}),
               "briefing": briefing.risk(briefing.where(params["place"]), unit_label, districts, caveats, rain_window)}
     files = {"districts.geojson": (json.dumps({"type": "FeatureCollection", "features": feats},
                                               separators=(",", ":")).encode(), "application/geo+json")}

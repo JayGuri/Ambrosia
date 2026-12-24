@@ -21,7 +21,7 @@ from app import jobs
 from app.config import BACKEND_DIR, get_settings
 from app.db import engine
 from app.errors import error_body, install_error_handlers, redact
-from app.routers import analyses, auth, billing, forecast, places
+from app.routers import analyses, auth, billing, forecast, osm, places
 from app.security import client_ip
 
 VERSION = "2.0.0"
@@ -54,16 +54,34 @@ async def lifespan(_: FastAPI):
 
 
 class BodyLimit:
-    """Pure ASGI middleware: 413 once more than max_bytes of request body arrive, whatever the headers claim."""
+    """Pure ASGI middleware: 413 once more than max_bytes of request body arrive, whatever the headers claim.
+    `larger` maps a path prefix to its own limit; only MAX_LARGE such bodies are held in memory at once."""
 
-    def __init__(self, app, max_bytes: int):
-        self.app, self.max_bytes = app, max_bytes
+    MAX_LARGE = 3
+
+    def __init__(self, app, max_bytes: int, larger: dict[str, int] | None = None):
+        self.app, self.max_bytes, self.larger = app, max_bytes, larger or {}
+        self.large = 0
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        max_bytes = next((n for prefix, n in self.larger.items()
+                          if scope["method"] == "PUT" and scope["path"].startswith(prefix)), None)
+        if max_bytes is None:
+            return await self._limited(scope, receive, send, self.max_bytes)
+        if self.large >= self.MAX_LARGE:
+            return await JSONResponse(error_body("busy", "Too many uploads at once. Try again shortly."), status_code=503)(
+                {"type": "http"}, None, send)
+        self.large += 1
+        try:
+            return await self._limited(scope, receive, send, max_bytes)
+        finally:
+            self.large -= 1
+
+    async def _limited(self, scope, receive, send, max_bytes: int):
         declared = dict(scope.get("headers") or []).get(b"content-length")
-        if declared and declared.isdigit() and int(declared) > self.max_bytes:
+        if declared and declared.isdigit() and int(declared) > max_bytes:
             return await self._reject(send)
         # Buffer the body (bounded by max_bytes) before the app sees it, then replay it.
         body, more = bytearray(), True
@@ -73,7 +91,7 @@ class BodyLimit:
                 return
             body += msg.get("body", b"")
             more = msg.get("more_body", False)
-            if len(body) > self.max_bytes:
+            if len(body) > max_bytes:
                 return await self._reject(send)
         sent = False
 
@@ -109,7 +127,8 @@ CSP = "; ".join([
     f"img-src 'self' data: blob: {_TILES}",
     f"connect-src 'self' blob: {_TILES} https://api.razorpay.com https://lumberjack.razorpay.com "
     "https://api.open-meteo.com https://flood-api.open-meteo.com "
-    "https://photon.komoot.io https://nominatim.openstreetmap.org",
+    "https://photon.komoot.io https://nominatim.openstreetmap.org "
+    "https://overpass-api.de https://overpass.kumi.systems",
     "worker-src 'self' blob:",
     "frame-src https://api.razorpay.com https://checkout.razorpay.com",
     "frame-ancestors 'none'",
@@ -125,7 +144,7 @@ def create_app() -> FastAPI:
                   docs_url=None if s.env == "prod" else "/api/docs",
                   openapi_url=None if s.env == "prod" else "/api/openapi.json", redoc_url=None)
     install_error_handlers(app)
-    app.add_middleware(BodyLimit, max_bytes=MAX_BODY)
+    app.add_middleware(BodyLimit, max_bytes=MAX_BODY, larger={"/api/osm/": osm.MAX_GZIP})
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(CORSMiddleware, allow_origins=[s.frontend_url.rstrip("/")], allow_credentials=True,
                        allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
@@ -156,6 +175,12 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["meta"])
     def health() -> dict:
+        """Is the web server up? Hosts and uptime monitors call this all day, so it must not touch the database: Neon's
+        free plan allows about 400 waking hours a month, and one query every few minutes keeps it awake."""
+        return {"status": "ok", "version": VERSION}
+
+    @app.get("/api/health/db", tags=["meta"])
+    def health_db() -> dict:
         try:
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
@@ -164,7 +189,7 @@ def create_app() -> FastAPI:
             db_ok = False
         return {"status": "ok" if db_ok else "degraded", "version": VERSION, "checks": {"db": db_ok}}
 
-    for r in (auth.router, places.router, analyses.router, analyses.shared_router, forecast.router, billing.router):
+    for r in (auth.router, places.router, analyses.router, analyses.shared_router, forecast.router, billing.router, osm.router):
         app.include_router(r, prefix="/api")
 
     if s.static_dir and Path(s.static_dir, "index.html").exists():

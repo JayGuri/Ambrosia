@@ -17,9 +17,6 @@ pandas==3.1.2
 rasterio==1.5.2
 shapely==2.2.0
 pyproj==3.8.0
-geopandas==1.2.1
-osmnx==2.2.0
-networkx==3.7
 scikit-learn==1.10.0
 joblib==1.6.0
 pillow==13.0.0

@@ -115,7 +115,8 @@ def risk(place: str, unit_label: str, districts: list[dict], caveats: list[str],
 
 
 def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str],
-             extra_caveats: list[str] | None = None, scenario_km: float | None = None) -> dict[str, Any]:
+             extra_caveats: list[str] | None = None, scenario_km: float | None = None,
+             reopen: list[dict] | None = None) -> dict[str, Any]:
     name = place.split(",")[0]
     total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
     kinds = " and ".join(PLURAL.get(t, t.replace("_", " ") + "s") for t in types[:2]) + (" and more" if len(types) > 2 else "")
@@ -150,6 +151,10 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
         bullets.append(f"{len(stranded)} more {'is' if len(stranded) == 1 else 'are'} on dry ground but every road to "
                        f"{'it' if len(stranded) == 1 else 'them'} crosses water: "
                        + _names(stranded))
+    if reopen:
+        first, back = reopen[0], reopen[0]["reconnects"]
+        bullets.append(f"Reopen first: {first['flooded_m']:,} m of flooded road on {' and '.join(first['roads'][:2])}. "
+                       f"That alone reconnects {_names(back)}")
     worst = max((f for f in facilities if f["status"] == "limited"), key=lambda f: f["detour_factor"] or 0, default=None)
     if worst:
         bullets.append(f"Longest detour: {worst['name']}, {worst['crisis_m'] / 1000:.1f} km instead of "

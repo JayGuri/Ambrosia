@@ -5,7 +5,7 @@ import pytest
 from shapely.geometry import box, mapping
 
 from app.services import osm, risk
-from app.services.http import iter_features
+from app.services.http import iter_items
 from app.services.raster import Grid
 
 BBOX = [73.6, 16.2, 73.8, 16.4]
@@ -63,7 +63,7 @@ def sources(monkeypatch):
     monkeypatch.setattr(risk.places, "country_iso3", lambda lat, lon: "IND")
     monkeypatch.setattr(risk.osm, "geoboundaries_units", lambda area, iso3: ("ADM3", "sub-district", [
         {"id": "w", "name": "Westvale", "geometry": left}, {"id": "e", "name": "Eastford", "geometry": right}]))
-    monkeypatch.setattr(risk.osm, "points", lambda bbox, sel: [{"osm_id": "n1", "lat": 16.3, "lon": 73.75, "tags": {}}])
+    monkeypatch.setattr(risk.osm, "points", lambda bbox, sel, **kw: [{"osm_id": "n1", "lat": 16.3, "lon": 73.75, "tags": {}}])
     monkeypatch.setattr(risk, "rain_72h", lambda pts: [10.0, 140.0])
 
     def anc(collection, asset, grid, resampling, nodata=None):
@@ -121,12 +121,12 @@ def test_boundary_files_are_read_one_feature_at_a_time(tmp_path):
         path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, indent=indent, ensure_ascii=False),
                         encoding="utf-8")
         for chunk in (1, 7, 1 << 20):  # features split across reads at every possible place
-            assert list(iter_features(path, chunk)) == json.loads(json.dumps(feats))
+            assert list(iter_items(path, chunk=chunk)) == json.loads(json.dumps(feats))
     assert [u["name"] for u in osm._units_in(path, box(*BBOX), "IND", "ADM3")] == ["Kāgal", "Shirol ]},{"]
     for bad in ("<html>busy</html>", '{"features": [{"type": "Fea'):
         path.write_text(bad, encoding="utf-8")
         with pytest.raises(ValueError):
-            list(iter_features(path))
+            list(iter_items(path))
 
 
 def test_browser_rain_goes_to_the_nearest_unit():

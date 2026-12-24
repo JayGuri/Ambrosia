@@ -23,7 +23,6 @@ from app.errors import AnalysisError
 log = logging.getLogger(__name__)
 
 USER_AGENT = "AMBROSIA-flood-intelligence/2.0 (+https://github.com/JayGuri/Ambrosia)"
-_FEATURES = re.compile(r'"features"\s*:\s*\[')
 _client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), headers={"User-Agent": USER_AGENT},
                        follow_redirects=True)
 
@@ -109,17 +108,19 @@ def request_json(
     raise UpstreamError(service, last)
 
 
-def iter_features(path: Path, chunk: int = 1 << 20) -> Iterator[dict[str, Any]]:
-    """Features of a GeoJSON FeatureCollection file, decoded one at a time.
+def iter_items(path: Path, key: str = "features", chunk: int = 1 << 20,
+               max_item: int | None = None) -> Iterator[dict[str, Any]]:
+    """The objects of the list `key` in a JSON file, decoded one at a time: GeoJSON "features", Overpass "elements".
 
-    A country's boundaries are ~38 MB of text but ~300 MB as Python lists, enough to kill a 512 MB server."""
-    decoder = json.JSONDecoder()
+    A country's boundaries are ~38 MB of text but ~300 MB as Python lists, enough to kill a 512 MB server.
+    `max_item` refuses a single object longer than that many characters, for files that can't be trusted."""
+    decoder, start = json.JSONDecoder(), re.compile(rf'"{re.escape(key)}"\s*:\s*\[')
     with path.open(encoding="utf-8") as fh:
         buf = ""
-        while (m := _FEATURES.search(buf)) is None:
+        while (m := start.search(buf)) is None:
             more = fh.read(chunk)
-            if not more:
-                raise ValueError("not a GeoJSON FeatureCollection")
+            if not more or (max_item and len(buf) > max_item):
+                raise ValueError(f"no list of {key} in the file")
             buf += more
         pos = m.end()
         while True:
@@ -128,14 +129,16 @@ def iter_features(path: Path, chunk: int = 1 << 20) -> Iterator[dict[str, Any]]:
             if pos < len(buf) and buf[pos] == "]":
                 return
             try:
-                feature, pos = decoder.raw_decode(buf, pos)
-            except ValueError:  # the buffer ends inside this feature: read on, doubling so big ones stay linear
+                item, pos = decoder.raw_decode(buf, pos)
+            except ValueError:  # the buffer ends inside this object: read on, doubling so big ones stay linear
+                if max_item and len(buf) - pos > max_item:
+                    raise
                 more = fh.read(max(chunk, len(buf) - pos))
                 if not more:
                     raise
                 buf, pos = buf[pos:] + more, 0
                 continue
-            yield feature
+            yield item
 
 
 def download(url: str, *, service: str, cache_dir: Path, retries: int = 1, timeout: float = 180) -> Path:

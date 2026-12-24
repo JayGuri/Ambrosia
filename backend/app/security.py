@@ -158,6 +158,8 @@ ip_limiter = SlidingLimiter(_s.login_max_failures * 5, _s.login_window_s)
 account_limiter = SlidingLimiter(_s.login_max_failures * 10, _s.login_window_s)
 # Detection radar pre-checks are free for the user but cost upstream calls: 20 an hour per account.
 precheck_limiter = SlidingLimiter(20, 3600)
+# Map data sent by a visitor's browser (two files per analysis).
+osm_upload_limiter = SlidingLimiter(60, 3600)
 # Reset emails per recipient: 3 an hour, whoever asks. Over the limit, nothing is sent and the reply is unchanged.
 reset_mail_limiter = SlidingLimiter(3, 3600)
 

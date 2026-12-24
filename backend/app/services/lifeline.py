@@ -1,7 +1,8 @@
 """The "lifeline" analysis: which critical facilities can still be reached by road once flooded roads close.
 
 Ported from the original Lifeline Engine (dual-pass Dijkstra from a hub over an OSM drive network), generalised
-to any place, with the flood taken from a real detection or a user-drawn circle.
+to any place, with the flood taken from a real detection or a user-drawn circle. It also ranks the flooded roads to
+reopen first (services/roads.py).
 """
 
 from __future__ import annotations
@@ -11,12 +12,10 @@ import logging
 import re
 from typing import Any
 
-import networkx as nx
 import numpy as np
-import osmnx as ox
 import shapely
 from pyproj import CRS, Transformer
-from shapely.geometry import LineString, Point, box, mapping, shape
+from shapely.geometry import Point, box, mapping, shape
 from shapely.ops import transform, unary_union
 from sqlalchemy import select
 
@@ -24,7 +23,7 @@ from app import jobs
 from app.db import session_scope
 from app.errors import AnalysisError
 from app.models import Analysis, AnalysisFile
-from app.services import briefing, osm, places
+from app.services import briefing, osm, places, roads
 from app.services.http import UpstreamError
 
 log = logging.getLogger(__name__)
@@ -81,44 +80,39 @@ def flood_circle(lat: float, lon: float, radius_m: float) -> Any:
     return transform(back, Point(0, 0).buffer(radius_m, quad_segs=32))
 
 
-# osmnx's "drive" network filter (osmnx 2.2 _overpass._get_network_filter), so routing matches osmnx semantics.
+# The "drive" filter of the osmnx library, which this analysis was first built on.
 DRIVE_FILTER = ('["highway"]["area"!~"yes"]["access"!~"private"]["highway"!~"abandoned|bridleway|bus_guideway|'
                 'construction|corridor|cycleway|elevator|escalator|footway|no|path|pedestrian|planned|platform|proposed|'
                 'raceway|razed|rest_area|service|services|steps|track"]["motor_vehicle"!~"no"]["motorcar"!~"no"]'
                 '["service"!~"alley|driveway|emergency_access|parking|parking_aisle|private"]')
-EDGE_BUFFER_DEG = 0.005  # ~500 m beyond the place, as osmnx does, so roads leaving the box aren't cut into stubs
+EDGE_BUFFER_DEG = 0.005  # ~500 m beyond the place, so roads leaving the box aren't cut into stubs
 
 
-def load_network(bbox: list[float]) -> nx.MultiDiGraph:
-    """Drivable OSM road network for bbox. Downloaded with our own Overpass client (mirror rotation, an overall time
-    budget, disk cache) rather than osmnx's, which retries 429/502/504 forever and could hang a job indefinitely."""
+def network_query(bbox: list[float]) -> str:
     w, s, e, n = bbox
     b = EDGE_BUFFER_DEG
-    query = f"[out:json][timeout:120];(way{DRIVE_FILTER}({s - b},{w - b},{n + b},{e + b});>;);out;"
+    return f"[out:json][timeout:120];way{DRIVE_FILTER}({s - b:.6f},{w - b:.6f},{n + b:.6f},{e + b:.6f});out body;>;out skel qt;"
+
+
+def facilities_query(bbox: list[float], types: list[str]) -> str:
+    return osm.points_query(bbox, _selectors(types))
+
+
+def _selectors(types: list[str]) -> list[str]:
+    return [sel for t in types for sel in SELECTORS[t]]
+
+
+def load_network(bbox: list[float], user_id: str | None = None, caveats: list[str] | None = None) -> roads.Roads:
+    """The drivable roads of a place, from the visitor's browser when it sent them, else from the Overpass mirrors."""
     try:
-        data = osm.overpass(query, timeout=90, budget=240)
+        net = osm.overpass(network_query(bbox), timeout=90, budget=240, parse=roads.read, streams=True,
+                           visitor=user_id, caveats=caveats)
     except UpstreamError as exc:
         raise AnalysisError("upstream_unavailable", "The OpenStreetMap road network could not be downloaded. "
                                                     "Try again shortly.") from exc
-    if not any(el.get("type") == "way" for el in data.get("elements", [])):
+    if net is None:
         raise AnalysisError("no_roads", "OpenStreetMap has no drivable roads in this area.")
-    # _create_graph is osmnx's own JSON-to-graph step (pinned osmnx==2.2.0); the rest is its public API.
-    G = ox.graph._create_graph([data], bidirectional=False)
-    G = ox.truncate.largest_component(G, strongly=False)
-    return ox.simplification.simplify_graph(G)
-
-
-def edge_line(G: nx.MultiDiGraph, u: int, v: int, data: dict) -> LineString:
-    geom = data.get("geometry")
-    if geom is not None:
-        return geom
-    return LineString([(G.nodes[u]["x"], G.nodes[u]["y"]), (G.nodes[v]["x"], G.nodes[v]["y"])])
-
-
-def blocked_edges(G: nx.MultiDiGraph, flood: Any) -> list[tuple[int, int, int]]:
-    edges = ox.graph_to_gdfs(G, nodes=False, fill_edge_geometry=True)
-    hits = edges.sindex.query(flood, predicate="intersects")
-    return [tuple(edges.index[i]) for i in hits]
+    return net
 
 
 def _km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
@@ -126,31 +120,14 @@ def _km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     return float(np.hypot((lon2 - lon1) * kx, (lat2 - lat1) * 110.57))
 
 
-def dry_hub(crisis: nx.MultiDiGraph, flood, lon: float, lat: float):
-    """Node nearest (lon, lat) that is outside the flood and on the largest road component left once flooded roads
-    close, so routes from it reach the most of the network. None when nothing dry remains."""
-    if not crisis.number_of_nodes():
+def dry_hub(net: roads.Roads, open_: np.ndarray, flood, lon: float, lat: float) -> int | None:
+    """The road point nearest (lon, lat) that is outside the flood and on the largest piece of road left once flooded
+    roads close, so routes from it reach the most of the network. None when nothing dry remains."""
+    if not open_.any():
         return None
-    comp = list(max(nx.weakly_connected_components(crisis), key=len))
-    xs = np.array([crisis.nodes[n]["x"] for n in comp])
-    ys = np.array([crisis.nodes[n]["y"] for n in comp])
-    dry = ~shapely.contains_xy(flood, xs, ys)
-    if not dry.any():
-        return None
-    d = np.hypot((xs - lon) * np.cos(np.radians(lat)), ys - lat)
-    d[~dry] = np.inf
-    return comp[int(np.argmin(d))]
-
-
-def path_line(G: nx.MultiDiGraph, path: list[int]) -> list[list[float]]:
-    coords: list[list[float]] = []
-    for u, v in zip(path[:-1], path[1:], strict=True):
-        data = min(G.get_edge_data(u, v).values(), key=lambda d: d.get("length", 0))
-        seg = list(edge_line(G, u, v, data).coords)
-        if coords and seg and tuple(coords[-1]) != tuple(seg[0]) and tuple(coords[-1]) == tuple(seg[-1]):
-            seg.reverse()
-        coords.extend([round(x, 6), round(y, 6)] for x, y in (seg[1:] if coords else seg))
-    return coords
+    main = net.main_part(open_)
+    dry = main[~shapely.contains_xy(flood, net.x[main], net.y[main])]
+    return int(net.nearest(lon, lat, among=dry)[0][0]) if len(dry) else None
 
 
 def classify(baseline: float | None, crisis: float | None) -> tuple[str, float | None]:
@@ -169,9 +146,10 @@ def _is_type(tags: dict[str, str], t: str) -> bool:
     return any(tags.get(k) == v for sel in SELECTORS[t] for k, v in re.findall(r'"([^"]+)"="([^"]+)"', sel))
 
 
-def facilities_for(bbox: list[float], types: list[str], caveats: list[str]) -> list[dict[str, Any]]:
+def facilities_for(bbox: list[float], types: list[str], caveats: list[str],
+                   user_id: str | None = None) -> list[dict[str, Any]]:
     try:  # one query for every type: each extra one can wait minutes when the public servers are busy
-        pts = osm.points(bbox, [sel for t in types for sel in SELECTORS[t]], budget=150)
+        pts = osm.points(bbox, _selectors(types), budget=150, visitor=user_id, caveats=caveats)
         found = [(t, p) for t in types for p in pts if _is_type(p["tags"], t)]
     except UpstreamError:
         found = [(t, p) for t in types for a in NOMINATIM_AMENITIES[t] for p in places.amenities(bbox, a)]
@@ -202,60 +180,51 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
         raise AnalysisError("bad_flood_source", "The flood area does not overlap the selected place.")
 
     ctx.report("Downloading the road network", 0.08)
-    G = load_network(bbox)
-    ctx.report("Finding hospitals and schools", 0.35)
     caveats: list[str] = []
-    facilities = facilities_for(bbox, params["facility_types"], caveats)
+    net = load_network(bbox, ctx.user_id, caveats)
+    ctx.report("Finding hospitals and schools", 0.35)
+    facilities = facilities_for(bbox, params["facility_types"], caveats, ctx.user_id)
     if not facilities:
         raise AnalysisError("no_facilities", "OpenStreetMap lists none of the selected facility types here.")
 
-    defaulted = not params.get("hub")
     hub_in = params.get("hub") or {"lat": (bbox[1] + bbox[3]) / 2, "lon": (bbox[0] + bbox[2]) / 2}
-    hub = ox.distance.nearest_nodes(G, X=hub_in["lon"], Y=hub_in["lat"])
-    hub_pt = Point(G.nodes[hub]["x"], G.nodes[hub]["y"])
+    hub = int(net.nearest(hub_in["lon"], hub_in["lat"], among=net.main_part())[0][0])
 
     ctx.report("Closing flooded roads", 0.45)
-    blocked = blocked_edges(G, flood)
-    crisis = G.copy()
-    crisis.remove_edges_from(blocked)
+    closed = net.flooded(flood)
     moved_km = 0.0
-    if flood.contains(hub_pt):
-        if not defaulted:
+    if flood.contains(Point(net.x[hub], net.y[hub])):
+        if params.get("hub"):
             raise AnalysisError("hub_flooded", "The starting point is inside the flood area. Choose a hub on dry ground.")
         # The place centre is flooded (always so for a circle at the centre): start from the nearest dry road instead.
-        hub = dry_hub(crisis, flood, hub_in["lon"], hub_in["lat"])
+        hub = dry_hub(net, ~closed, flood, hub_in["lon"], hub_in["lat"])
         if hub is None:
             raise AnalysisError("hub_flooded", "The flood covers the whole road network here, so no dry starting point exists.")
-        hub_pt = Point(G.nodes[hub]["x"], G.nodes[hub]["y"])
-        moved_km = _km(hub_in["lon"], hub_in["lat"], hub_pt.x, hub_pt.y)
+        moved_km = _km(hub_in["lon"], hub_in["lat"], net.x[hub], net.y[hub])
         caveats.append(f"The place centre is flooded, so routes start from the nearest dry road, {moved_km:.1f} km away.")
-    seen_pairs, blocked_m, blocked_feats = set(), 0.0, []
-    for u, v, k in blocked:
-        data = G.edges[u, v, k]
-        if (v, u) not in seen_pairs:
-            blocked_m += data.get("length", 0.0)
-            blocked_feats.append({"type": "Feature", "geometry": mapping(edge_line(G, u, v, data)),
-                                  "properties": {"layer": "blocked_road", "name": data.get("name") if isinstance(
-                                      data.get("name"), str) else None}})
-        seen_pairs.add((u, v))
+    hub_xy = (float(net.x[hub]), float(net.y[hub]))
+    closed_once = net.one_way_round(np.flatnonzero(closed))  # a two-way street is one road, not two
+    blocked_m = float(net.length[closed_once].sum())
+    blocked_feats = [{"type": "Feature", "geometry": net.shape(closed_once[net.way[closed_once] == w]),
+                      "properties": {"layer": "blocked_road", "name": net.names[w]}} for w in np.unique(net.way[closed_once])]
 
     ctx.report("Finding routes on normal roads", 0.55)
-    base_len, base_path = nx.single_source_dijkstra(G, hub, weight="length")
+    base_len, base_from = net.distances(hub)
     ctx.report("Finding routes with flooded roads closed", 0.7)
-    cris_len, cris_path = nx.single_source_dijkstra(crisis, hub, weight="length")
+    cris_len, cris_from = net.distances(hub, open_=~closed)
 
     ctx.report("Checking each facility", 0.85)
-    hub_xy = (hub_pt.x, hub_pt.y)
     facilities.sort(key=lambda f: (f["lon"] - hub_xy[0]) ** 2 + (f["lat"] - hub_xy[1]) ** 2)
     facilities = facilities[:MAX_FACILITIES]
-    nodes, dists = ox.distance.nearest_nodes(G, X=[f["lon"] for f in facilities], Y=[f["lat"] for f in facilities],
-                                             return_dist=True)
+    # Each facility is served by the nearest road that normally can be driven to from the hub.
+    nodes, dists = net.nearest([f["lon"] for f in facilities], [f["lat"] for f in facilities],
+                               among=np.flatnonzero(np.isfinite(base_len)))
     results, features = [], []
-    for f, node, dist in zip(facilities, nodes, dists, strict=True):
+    for f, node, dist in zip(facilities, nodes.tolist(), dists, strict=True):
         flooded = flood.contains(Point(f["lon"], f["lat"]))
         if dist > MAX_SNAP_M:
             continue  # not on the drivable network (island, campus interior with no mapped access)
-        b, c = base_len.get(node), cris_len.get(node)
+        b, c = (float(d[node]) if np.isfinite(d[node]) else None for d in (base_len, cris_len))
         status, detour = ("cut_off", None) if flooded else classify(b, c)
         results.append({**f, "status": status, "flooded": flooded, "baseline_m": round(b) if b is not None else None,
                         "crisis_m": round(c) if c is not None and not flooded else None, "detour_factor": detour,
@@ -263,37 +232,46 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     if not results:
         raise AnalysisError("no_facilities", "None of the facilities found are reachable from the road network.")
 
+    ctx.report("Finding which roads to reopen first", 0.92)
+    known = {r["id"]: r for r in results}
+    stranded = {r["id"]: r["_node"] for r in results if r["status"] == "cut_off" and not r["flooded"]}
+    reopen = []
+    for i, step in enumerate(roads.reopen_first(net, hub, closed, stranded), 1):
+        features.append({"type": "Feature", "geometry": step.pop("geometry"),
+                         "properties": {"layer": "reopen", "rank": i, "name": ", ".join(step["roads"])}})
+        reopen.append({"rank": i, **step,
+                       "reconnects": [{k: known[f][k] for k in ("id", "name", "type")} for f in step["reconnects"]]})
+
     # Routes: problem facilities first, then nearest, capped so the layer file stays light.
     order = sorted(results, key=lambda r: ({"cut_off": 0, "limited": 1, "accessible": 2}[r["status"]],
                                            r["baseline_m"] or 0))
     for r in order[:MAX_ROUTES]:
-        node = r["_node"]
-        if node in base_path and len(base_path[node]) > 1:
-            features.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": path_line(G, base_path[node])},
-                             "properties": {"layer": "route_baseline", "id": r["id"], "status": r["status"]}})
-        if r["status"] == "limited" and node in cris_path:
-            features.append({"type": "Feature", "geometry": {"type": "LineString", "coordinates": path_line(G, cris_path[node])},
-                             "properties": {"layer": "route_crisis", "id": r["id"], "status": r["status"]}})
+        props = {"id": r["id"], "status": r["status"]}
+        if r["baseline_m"] is not None and len(path := roads.route(base_from, r["_node"])) > 1:
+            features.append({"type": "Feature", "geometry": net.line(path), "properties": {"layer": "route_baseline", **props}})
+        if r["status"] == "limited" and len(path := roads.route(cris_from, r["_node"])) > 1:
+            features.append({"type": "Feature", "geometry": net.line(path), "properties": {"layer": "route_crisis", **props}})
     for r in results:
         r.pop("_node")
         features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [r["lon"], r["lat"]]},
                          "properties": {"layer": "facility", "id": r["id"], "name": r["name"], "type": r["type"],
                                         "status": r["status"]}})
     features = [{"type": "Feature", "geometry": mapping(flood), "properties": {"layer": "flood"}}] + blocked_feats + features
-    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [hub_pt.x, hub_pt.y]},
+    features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": list(hub_xy)},
                      "properties": {"layer": "hub", "name": "Routes start here"}})
 
     summary = {"total": len(results), **{s: sum(r["status"] == s for r in results)
                                           for s in ("accessible", "limited", "cut_off")},
-               "roads_blocked_km": round(float(blocked_m) / 1000, 2),
+               "roads_blocked_km": round(blocked_m / 1000, 2),
                "by_type": {t: {"total": sum(r["type"] == t for r in results),
                                **{s: sum(r["type"] == t and r["status"] == s for r in results) for s in ("limited", "cut_off")}}
                            for t in sorted({r["type"] for r in results})}}
-    hub_out = {"lat": round(hub_pt.y, 6), "lon": round(hub_pt.x, 6), "snapped": True, "moved_km": round(moved_km, 2)}
-    result = {"hub": hub_out, "summary": summary, "facilities": results, "layers_file": "lifeline.geojson",
-              "flood_source": fl["source"],
+    hub_out = {"lat": round(hub_xy[1], 6), "lon": round(hub_xy[0], 6), "snapped": True, "moved_km": round(float(moved_km), 2)}
+    result = {"hub": hub_out, "summary": summary, "facilities": results, "reopen": reopen, "layers_file": "lifeline.geojson",
+              "flood_source": fl["source"], "map_from_browser": osm.BROWSER_MAP in caveats,
               "briefing": briefing.lifeline(briefing.where(params["place"]), summary, results, params["facility_types"],
-                                            caveats, scenario_km=fl["radius_m"] / 1000 if fl["source"] == "circle" else None)}
+                                            caveats, scenario_km=fl["radius_m"] / 1000 if fl["source"] == "circle" else None,
+                                            reopen=reopen)}
     level = level_for(summary, scenario=fl["source"] == "circle")
     files = {"lifeline.geojson": (json.dumps({"type": "FeatureCollection", "features": features},
                                              separators=(",", ":")).encode(), "application/geo+json")}

@@ -20,6 +20,7 @@ from app.security import (  # noqa: E402
     account_limiter,
     ip_limiter,
     login_limiter,
+    osm_upload_limiter,
     precheck_limiter,
     reset_mail_limiter,
 )
@@ -41,6 +42,7 @@ def _fresh_db():
     ip_limiter._hits.clear()
     account_limiter._hits.clear()
     precheck_limiter._hits.clear()
+    osm_upload_limiter._hits.clear()
     reset_mail_limiter._hits.clear()
     yield
 

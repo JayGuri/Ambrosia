@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -16,7 +18,7 @@ from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape
 from shapely.ops import linemerge, polygonize, unary_union
 
 from app.config import get_settings
-from app.services.http import UpstreamError, _client, download, iter_features, request_json
+from app.services.http import UpstreamError, _client, download, iter_items, request_json
 
 log = logging.getLogger(__name__)
 
@@ -29,64 +31,126 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
 
 
 HEDGE_S = 12.0  # how long one mirror may stay silent before a second is asked alongside it
+VISITOR_TTL_S = 3600
+VISITOR_FILES = 20  # kept for everyone together, newest first: the disk is small, and losing one only costs time
+VISITOR_MAX_JSON = 3 << 20  # visitors' files read whole; road networks are read piece by piece and may be bigger
+BROWSER_MAP = ("The roads and places for this run were downloaded from OpenStreetMap by the browser of the person who ran "
+               "it. The server checked that they are well formed, not that they are true.")
 
 
-def _ask(url: str, query: str, timeout: float) -> bytes:
-    """One mirror's reply, undecoded. Raises UpstreamError for anything that is not a complete answer: mirrors also
-    report overload as an HTML page, and timeouts as a 200 whose closing `remark` says the data is partial."""
+def query_key(query: str) -> str:
+    return hashlib.sha1(query.encode(), usedforsecurity=False).hexdigest()
+
+
+def cached_file(key: str) -> Path:
+    return get_settings().http_cache / "overpass" / f"{key}.json"
+
+
+def visitor_file(user_id: str, key: str) -> Path:
+    """Where a reply fetched by this user's own browser waits. Never read for anyone else, so it can only mislead them."""
+    return get_settings().http_cache / "visitor" / f"{user_id}-{key}.json"
+
+
+def prune_visitor_files() -> None:
+    with contextlib.suppress(OSError):  # another request may be tidying up too
+        files = sorted((get_settings().http_cache / "visitor").glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+        for i, f in enumerate(files):
+            if i >= VISITOR_FILES - 1 or time.time() - f.stat().st_mtime > VISITOR_TTL_S:
+                f.unlink(missing_ok=True)
+
+
+def _ask(url: str, query: str, timeout: float) -> Path:
+    """One mirror's reply, streamed to a temporary file: a big city's roads are 40 MB or more. Raises UpstreamError for
+    anything that is not a complete answer: mirrors also report overload as an HTML page, and timeouts as a 200 whose
+    closing `remark` says the data is partial."""
+    folder = cached_file("").parent
+    folder.mkdir(parents=True, exist_ok=True)
+    part = folder / f"{uuid.uuid4().hex}.part"
     try:
-        resp = _client.post(url, data={"data": query}, timeout=timeout)
-    except httpx.HTTPError as exc:
-        raise UpstreamError("OpenStreetMap", type(exc).__name__) from exc
-    raw = resp.content
-    if resp.status_code != 200:
-        raise UpstreamError("OpenStreetMap", f"HTTP {resp.status_code}")
-    if not raw.lstrip()[:1] == b"{" or not raw.rstrip()[-1:] == b"}":
-        raise UpstreamError("OpenStreetMap", "not a JSON reply")
-    if b'"remark"' in raw[-2000:] and b"runtime error" in raw[-2000:]:
-        raise UpstreamError("OpenStreetMap", "the query timed out")
-    return raw
-
-
-def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, Any]:
-    """Run an Overpass QL query, cycling through the public mirrors until one answers or `budget` seconds pass.
-
-    A mirror that fails is replaced at once; one that is merely silent gets company after HEDGE_S, and the first
-    complete reply wins. At most two requests are open, and only the winner is decoded, which keeps memory flat.
-    Mirrors fail in bursts, so after a full pass we wait a little longer before the next. Replies are cached on disk."""
-    path = get_settings().http_cache / "overpass" / f"{hashlib.sha1(query.encode(), usedforsecurity=False).hexdigest()}.json"
-    if path.exists():
         try:
-            return json.loads(path.read_bytes())
+            with _client.stream("POST", url, data={"data": query}, timeout=timeout) as resp, part.open("wb") as out:
+                if resp.status_code != 200:
+                    raise UpstreamError("OpenStreetMap", f"HTTP {resp.status_code}")
+                for block in resp.iter_bytes(1 << 16):
+                    out.write(block)
+        except httpx.HTTPError as exc:
+            raise UpstreamError("OpenStreetMap", type(exc).__name__) from exc
+        with part.open("rb") as fh:
+            head = fh.read(200).lstrip()
+            fh.seek(max(0, part.stat().st_size - 2000))
+            tail = fh.read().rstrip()
+        if head[:1] != b"{" or tail[-1:] != b"}":
+            raise UpstreamError("OpenStreetMap", "not a JSON reply")
+        if b'"remark"' in tail and b"runtime error" in tail:
+            raise UpstreamError("OpenStreetMap", "the query timed out")
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    return part
+
+
+def _whole(path: Path) -> dict[str, Any]:
+    out = json.loads(path.read_bytes())
+    if not isinstance(out, dict) or not isinstance(out.get("elements"), list) or "runtime error" in str(out.get("remark")):
+        raise ValueError("an incomplete reply")
+    return out
+
+
+def _discard(f: Future) -> None:
+    """The slower mirror's reply, once it arrives, is not needed."""
+    if not f.cancelled() and f.exception() is None:
+        f.result().unlink(missing_ok=True)
+
+
+def overpass(query: str, timeout: float = 60, budget: float = 150, parse: Callable[[Path], Any] = _whole,
+             visitor: str | None = None, caveats: list[str] | None = None, streams: bool = False) -> Any:
+    """Run an Overpass QL query and return `parse(reply file)`; parse raises ValueError for a reply that is no good, and
+    `streams` says that it never holds the whole file in memory.
+
+    Looks in the server's cache, then for a reply that `visitor`'s own browser fetched (which is noted in `caveats`),
+    then cycles through the public mirrors until one answers or `budget` seconds pass. A mirror that fails is replaced
+    at once; one that is merely silent gets company after HEDGE_S, and the first complete reply wins. At most two
+    requests are open, and only the winner is decoded, which keeps memory flat. Mirrors fail in bursts, so after a full
+    pass we wait a little longer before the next."""
+    key = query_key(query)
+    path = cached_file(key)
+    sent = visitor_file(visitor, key) if visitor else None
+    for known in (path, sent):
+        if known is None or not known.exists():
+            continue
+        if known is sent and not streams and known.stat().st_size > VISITOR_MAX_JSON:
+            continue
+        try:
+            out = parse(known)
         except ValueError:
-            path.unlink(missing_ok=True)
+            known.unlink(missing_ok=True)
+            continue
+        if known is sent and caveats is not None and BROWSER_MAP not in caveats:
+            caveats.append(BROWSER_MAP)
+        return out
     deadline = time.monotonic() + budget
     last = UpstreamError("OpenStreetMap", "all Overpass mirrors failed")
     asked: dict[Future, str] = {}
 
-    def reply(wait_s: float) -> dict[str, Any] | None:
-        """The first complete reply within wait_s. None once a request has failed or the time is up."""
+    def reply(wait_s: float) -> tuple[Any] | None:
+        """The first good reply within wait_s, boxed. None once a request has failed or the time is up."""
         nonlocal last
         done, _ = wait(asked, timeout=max(0.0, wait_s), return_when=FIRST_COMPLETED)
         for f in done:
             url = asked.pop(f)
             try:
-                raw = f.result()
+                part = f.result()
                 try:
-                    out = json.loads(raw)
+                    out = parse(part)
                 except ValueError as exc:
+                    part.unlink(missing_ok=True)
                     raise UpstreamError("OpenStreetMap", "a garbled reply") from exc
-                if not isinstance(out.get("elements"), list) or "runtime error" in str(out.get("remark")):
-                    raise UpstreamError("OpenStreetMap", "an incomplete reply")
             except UpstreamError as exc:
                 log.info("overpass mirror %s failed: %s", url, exc)
                 last = exc
                 continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            part = path.with_suffix(f".{uuid.uuid4().hex}.part")
-            part.write_bytes(raw)
             part.replace(path)  # atomic, so another job never reads half a file
-            return out
+            return (out,)
         return None
 
     pool = ThreadPoolExecutor(2, thread_name_prefix="overpass")
@@ -101,14 +165,16 @@ def overpass(query: str, timeout: float = 60, budget: float = 150) -> dict[str, 
                     continue
                 asked[pool.submit(_ask, url, query, min(timeout, remaining))] = url
                 if out := reply(min(HEDGE_S, remaining) if len(asked) < 2 else remaining):
-                    return out
+                    return out[0]
             nap = max(0.0, min(pause, deadline - time.monotonic()))
             if not asked:
                 time.sleep(nap)
             elif out := reply(nap):
-                return out
+                return out[0]
             pause = min(pause * 2, 30)
     finally:
+        for f in asked:
+            f.add_done_callback(_discard)
         pool.shutdown(wait=False, cancel_futures=True)
 
 
@@ -150,7 +216,7 @@ def _fits(units: list[dict[str, Any]], aoi, min_units: int) -> bool:
 def _units_in(path: Path, aoi, iso3: str, adm: str) -> list[dict[str, Any]]:
     """The units of one geoBoundaries file that cover a meaningful part of `aoi`, clipped to it."""
     units = []
-    for i, f in enumerate(iter_features(path)):
+    for i, f in enumerate(iter_items(path)):
         try:
             geom = shape(f["geometry"])
         except (KeyError, ValueError, TypeError, AttributeError):
@@ -250,14 +316,26 @@ def grid_units(bbox: list[float], target: int = 25) -> list[dict[str, Any]]:
             for r in range(rows) for c in range(cols)]
 
 
-def points(bbox: list[float], selectors: list[str], budget: float = 150) -> list[dict[str, Any]]:
+def points_query(bbox: list[float], selectors: list[str]) -> str:
+    return f"[out:json][timeout:90];({''.join(f'nwr{sel}({_bb(bbox)});' for sel in selectors)});out center tags;"
+
+
+def points(bbox: list[float], selectors: list[str], budget: float = 150, visitor: str | None = None,
+           caveats: list[str] | None = None) -> list[dict[str, Any]]:
     """Nodes/ways/relations matching any `[k=v]` selector, as points (ways and relations at their centre)."""
-    body = "".join(f"nwr{sel}({_bb(bbox)});" for sel in selectors)
-    data = overpass(f"[out:json][timeout:90];({body});out center tags;", budget=budget)
-    out = []
-    for el in data.get("elements", []):
-        lat = el.get("lat", el.get("center", {}).get("lat"))
-        lon = el.get("lon", el.get("center", {}).get("lon"))
-        if lat is not None and lon is not None:
-            out.append({"osm_id": f"{el['type'][0]}{el['id']}", "lat": lat, "lon": lon, "tags": el.get("tags", {})})
-    return out
+
+    def parse(path: Path) -> list[dict[str, Any]]:
+        out = []
+        try:
+            for el in _whole(path)["elements"]:
+                at = el if "lat" in el else el.get("center") or {}
+                if at.get("lat") is not None and at.get("lon") is not None:
+                    out.append({"osm_id": f"{el['type'][0]}{int(el['id'])}", "lat": float(at["lat"]), "lon": float(at["lon"]),
+                                "tags": {str(k): str(v)[:300] for k, v in (el.get("tags") or {}).items()}})
+        except (KeyError, TypeError, AttributeError, IndexError) as exc:
+            raise ValueError(f"not a list of places: {exc!r}") from exc
+        if not all(abs(p["lat"]) <= 90 and abs(p["lon"]) <= 180 for p in out):
+            raise ValueError("coordinates out of range")
+        return out
+
+    return overpass(points_query(bbox, selectors), budget=budget, parse=parse, visitor=visitor, caveats=caveats)

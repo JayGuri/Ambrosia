@@ -1,31 +1,32 @@
 """Lifeline routing on a synthetic street grid: blocking roads must produce detours and cut-offs."""
 
+import contextlib
 import json
 import time
 
-import networkx as nx
+import numpy as np
 import pytest
 from shapely.geometry import box
 
-from app.services import lifeline
+from app.services import lifeline, roads
 
 STEP = 0.001  # ~111 m
 
 
-def street_grid(n=7) -> nx.MultiDiGraph:
-    """n x n two-way street grid around (73.0, 19.0), node id = r * n + c, edges ~111 m."""
-    G = nx.MultiDiGraph(crs="EPSG:4326")
-    for r in range(n):
-        for c in range(n):
-            G.add_node(r * n + c, x=73.0 + c * STEP, y=19.0 + r * STEP)
-    for r in range(n):
-        for c in range(n):
-            for dr, dc in ((0, 1), (1, 0)):
-                if r + dr < n and c + dc < n:
-                    a, b = r * n + c, (r + dr) * n + c + dc
-                    G.add_edge(a, b, length=111.0)
-                    G.add_edge(b, a, length=111.0)
-    return G
+def overpass_file(tmp_path, elements, name="roads.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps({"elements": elements}), encoding="utf-8")
+    return path
+
+
+def street_grid(tmp_path, n=7):
+    """n x n two-way street grid around (73.0, 19.0), point id = r * n + c + 1, segments ~111 m."""
+    nodes = [{"type": "node", "id": r * n + c + 1, "lon": 73.0 + c * STEP, "lat": 19.0 + r * STEP} for r in range(n) for c in range(n)]
+    rows = [{"type": "way", "id": 100 + r, "nodes": [r * n + c + 1 for c in range(n)], "tags": {"highway": "residential", "name": f"Row {r}"}}
+            for r in range(n)]
+    cols = [{"type": "way", "id": 200 + c, "nodes": [r * n + c + 1 for r in range(n)], "tags": {"highway": "residential", "name": f"Col {c}"}}
+            for c in range(n)]
+    return roads.read(overpass_file(tmp_path, rows + cols + nodes))
 
 
 def test_classify():
@@ -42,15 +43,15 @@ def test_flood_circle_radius():
 
 
 @pytest.fixture
-def grid_world(monkeypatch):
-    G = street_grid()
-    monkeypatch.setattr(lifeline, "load_network", lambda bbox: G)
+def grid_world(monkeypatch, tmp_path):
+    G = street_grid(tmp_path)
+    monkeypatch.setattr(lifeline, "load_network", lambda bbox, user_id, caveats: G)
     facs = [  # row 6 col 3 is straight north of the hub at row 0 col 3
         {"osm_id": "n1", "lat": 19.0 + 6 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"amenity": "hospital", "name": "North Hospital"}},
         {"osm_id": "n2", "lat": 19.0 + 1 * STEP, "lon": 73.0 + 6 * STEP, "tags": {"amenity": "hospital", "name": "East Clinic"}},
         {"osm_id": "n3", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "tags": {"amenity": "hospital", "name": "Island Hospital"}},
     ]
-    monkeypatch.setattr(lifeline.osm, "points", lambda bbox, sel, budget: facs)
+    monkeypatch.setattr(lifeline.osm, "points", lambda bbox, sel, **kw: facs)
     return G
 
 
@@ -117,25 +118,71 @@ def test_detection_flood_source_must_be_owned(client, grid_world):
     assert a["status"] == "failed" and a["error"]["code"] == "bad_flood_source"
 
 
-def _overpass_ways():
-    # Two-way residential street a-b-c plus a one-way spur c->d; ~111 m per 0.001 deg of latitude.
+def spur():
+    # Two-way street 1-2-3, a one-way spur 3->4, a separate street 8-9, and a node nobody sent. ~111 m a step.
     nodes = [{"type": "node", "id": i, "lat": 19.0 + 0.001 * k, "lon": 73.0} for k, i in enumerate((1, 2, 3, 4))]
-    ways = [{"type": "way", "id": 10, "nodes": [1, 2, 3], "tags": {"highway": "residential"}},
-            {"type": "way", "id": 11, "nodes": [3, 4], "tags": {"highway": "residential", "oneway": "yes"}}]
-    return {"elements": nodes + ways}
+    nodes += [{"type": "node", "id": i, "lat": 19.5, "lon": 73.0 + i / 1000} for i in (8, 9)]
+    ways = [{"type": "way", "id": 10, "nodes": [1, 2, 3, 77], "tags": {"highway": "residential", "name": "Main Street"}},
+            {"type": "way", "id": 11, "nodes": [4, 3], "tags": {"highway": "primary_link", "oneway": "-1"}},
+            {"type": "way", "id": 12, "nodes": [8, 9], "tags": {"highway": "residential"}}]
+    return ways + nodes
 
 
-def test_load_network_builds_graph_from_our_overpass_client(monkeypatch):
-    queries = []
-    monkeypatch.setattr(lifeline.osm, "overpass", lambda q, **kw: queries.append(q) or _overpass_ways())
-    G = lifeline.load_network([72.999, 18.999, 73.001, 19.004])
-    assert '"highway"' in queries[0] and "way" in queries[0]
-    assert G.has_edge(1, 3) and G.has_edge(3, 1) and G.has_edge(3, 4) and not G.has_edge(4, 3)
-    assert abs(G.edges[1, 3, 0]["length"] - 222) < 3 and G.graph["crs"] == "epsg:4326"
+def test_read_builds_the_directed_network(tmp_path):
+    net = roads.read(overpass_file(tmp_path, spur()))
+    assert net.n == 4  # the separate street is not part of the network
+    links = {(round(net.y[u] - 19, 3), round(net.y[v] - 19, 3)) for u, v in zip(net.u, net.v, strict=True)}
+    assert links == {(0, .001), (.001, 0), (.001, .002), (.002, .001), (.002, .003)}  # the spur runs one way only
+    assert np.allclose(net.length, 111.2, atol=0.1)
+    assert net.names[:2] == ["Main Street", "Unnamed primary road"]
+    start = int(net.nearest(73.0, 19.003, among=net.main_part())[0][0])
+    assert net.y[start] == pytest.approx(19.002)  # never the end of a one-way spur: nothing can be reached from there
+    metres, before = net.distances(start)
+    end = int(net.nearest(73.0, 19.003)[0][0])
+    assert metres[end] == pytest.approx(111.2, abs=0.1) and roads.route(before, end) == [start, end]
+
+
+@pytest.mark.parametrize("elements", [[{"type": "node", "id": "x", "lat": 1, "lon": 1}], [[[]]], [{"id": 1}],
+                                      [{"type": "node", "id": 1, "lat": float("nan"), "lon": 1}], [{"type": "way", "id": 1, "nodes": 5}],
+                                      [{"type": "node", "id": 2**70, "lat": 1, "lon": 1}]])
+def test_read_refuses_malformed_files(tmp_path, elements):
+    with pytest.raises(ValueError):
+        roads.read(overpass_file(tmp_path, elements))
+
+
+def test_reopen_first_prefers_the_stretch_that_reconnects_most(tmp_path):
+    """Column 3 leads north from the hub through the water; a second, longer flooded road serves one facility."""
+    pt = lambda i, x, y: {"type": "node", "id": i, "lon": 73 + x * STEP, "lat": 19 + y * STEP}  # noqa: E731
+    way = lambda i, name, *n: {"type": "way", "id": i, "nodes": list(n), "tags": {"highway": "primary", "name": name}}  # noqa: E731
+    net = roads.read(overpass_file(tmp_path, [
+        pt(1, 0, 0), pt(2, 0, 4), pt(3, 0, 5), pt(4, 1, 5), pt(5, 9, 0), pt(6, 9, 9),
+        way(10, "Bridge Road", 1, 2), way(11, "Hill Road", 2, 3, 4), way(12, "East Road", 1, 5), way(13, "Long Road", 5, 6)]))
+    at = lambda x, y: int(net.nearest(73 + x * STEP, 19 + y * STEP)[0][0])  # noqa: E731
+    closed = np.array([net.names[w] in ("Bridge Road", "Long Road") for w in net.way])
+    stranded = {"a": at(0, 5), "b": at(1, 5), "c": at(9, 9)}
+    steps = roads.reopen_first(net, at(0, 0), closed, stranded)
+    assert [(s["roads"], sorted(s["reconnects"])) for s in steps] == [(["Bridge Road"], ["a", "b"]), (["Long Road"], ["c"])]
+    assert steps[0]["flooded_m"] == pytest.approx(445, abs=2) and steps[0]["geometry"]["type"] == "LineString"
+    # The promise must hold: with only that stretch cleared, those facilities (and no others) are back.
+    cleared = ~closed | np.array([net.names[w] == "Bridge Road" for w in net.way])
+    metres, _ = net.distances(at(0, 0), open_=cleared)
+    assert [f for f, p in stranded.items() if np.isfinite(metres[p])] == ["a", "b"]
+    assert roads.reopen_first(net, at(0, 0), closed, {}) == []
+
+
+def test_lifeline_reports_what_to_reopen(authed, grid_world):
+    # Water across every street between the hub (row 0) and row 6 strands the North Hospital on dry ground.
+    a = authed.post("/api/analyses", json=payload({"source": "circle", "lat": 19.0 + 3 * STEP, "lon": 73.003, "radius_m": 325})).json()["analysis"]
+    assert a["status"] == "succeeded", a.get("error")
+    first = a["result"]["reopen"][0]
+    assert first["rank"] == 1 and [f["name"] for f in first["reconnects"]] == ["North Hospital"] and first["flooded_m"] > 0
+    assert any(b.startswith("Reopen first: ") and b.endswith("reconnects North Hospital.") for b in a["result"]["briefing"]["bullets"])
+    layers = json.loads(authed.get(f"/api/analyses/{a['id']}/files/lifeline.geojson").content)["features"]
+    assert [f["properties"]["rank"] for f in layers if f["properties"]["layer"] == "reopen"] == [1]
 
 
 def test_load_network_errors_instead_of_hanging(monkeypatch):
-    monkeypatch.setattr(lifeline.osm, "overpass", lambda q, **kw: {"elements": []})
+    monkeypatch.setattr(lifeline.osm, "overpass", lambda q, **kw: None)
     with pytest.raises(lifeline.AnalysisError) as e:
         lifeline.load_network([72.999, 18.999, 73.001, 19.004])
     assert e.value.code == "no_roads"
@@ -183,9 +230,10 @@ def mirrors(monkeypatch, tmp_path):
 
     def install(fn):
         class Client:
-            def post(self, url, **kw):
+            @contextlib.contextmanager
+            def stream(self, method, url, **kw):
                 asked.append(url)
-                return fn(url)
+                yield fn(url)
         monkeypatch.setattr(osm, "_client", Client())
         return asked
     return install
@@ -238,6 +286,7 @@ def test_overpass_gives_up_when_its_budget_is_spent(mirrors):
     mirrors(lambda url: httpx.Response(502))
     with pytest.raises(UpstreamError):
         osm.overpass("down", budget=0.3)
+    assert not list(osm.cached_file("").parent.glob("*.part"))  # failed downloads don't pile up on a small disk
 
 
 def test_facilities_of_every_type_come_from_one_query(monkeypatch):
@@ -246,7 +295,7 @@ def test_facilities_of_every_type_come_from_one_query(monkeypatch):
     calls = []
     pts = [{"osm_id": "n1", "lat": 0, "lon": 0, "tags": {"healthcare": "hospital", "amenity": "clinic", "name": "A"}},
            {"osm_id": "n2", "lat": 0, "lon": 0, "tags": {"amenity": "school"}}]
-    monkeypatch.setattr(osm, "points", lambda bbox, sels, budget: calls.append(sels) or pts)
+    monkeypatch.setattr(osm, "points", lambda bbox, sels, **kw: calls.append(sels) or pts)
     got = lifeline.facilities_for([0, 0, 1, 1], ["hospital", "clinic", "school"], [])
     assert len(calls) == 1 and [(f["id"], f["type"], f["name"]) for f in got] == [("n1", "hospital", "A"), ("n2", "school", "School")]
 

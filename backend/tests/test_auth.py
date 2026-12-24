@@ -4,8 +4,18 @@ from tests.conftest import signup
 
 
 def test_health(client):
-    r = client.get("/api/health")
+    r = client.get("/api/health/db")
     assert r.status_code == 200 and r.json()["checks"]["db"] is True
+
+
+def test_health_leaves_the_database_asleep(client, monkeypatch):
+    from app import main
+
+    class Asleep:
+        def connect(self):
+            raise AssertionError("an uptime check must not wake the database")
+    monkeypatch.setattr(main, "engine", Asleep())
+    assert client.get("/api/health").json()["status"] == "ok"
 
 
 def test_signup_me_logout_cycle(client):
