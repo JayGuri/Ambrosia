@@ -41,7 +41,6 @@ Thumbs.db
 # Misc
 .env
 
-mongo/__pycache__/
 # Revival additions
 .venv/
 __pycache__/

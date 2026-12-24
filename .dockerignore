@@ -17,9 +17,5 @@ backend/.cache
 backend/data
 backend/ml/data
 backend/tests
-api
-mongo
 docs
-Flood-infra
-Forecasting_Model
-ingestion
+mongo

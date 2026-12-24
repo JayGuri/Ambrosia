@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { auth } from '../../api/endpoints'
 import { useSession } from '../../app/session'
 import { Button, Field, Logo } from '../../components/ui'
+import { useQuery } from '../../lib/useQuery'
+import { CONTACT_EMAIL } from '../../lib/format'
 
 const Shell = ({ title, children }) => (
   <main id="main" className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
@@ -12,7 +14,13 @@ const Shell = ({ title, children }) => (
   </main>
 )
 
+/** What to do about a forgotten password on a site that cannot send email. */
+export const NoResetEmail = () => (CONTACT_EMAIL
+  ? <>Email <a className="text-mute underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> from the address you signed up with.</>
+  : 'Reset by email is not set up on this site, so ask whoever runs it.')
+
 export function ForgotPassword() {
+  const providers = useQuery(() => auth.providers(), [])
   const [email, setEmail] = useState('')
   const [state, setState] = useState({ busy: false, sent: false, error: '' })
   useEffect(() => { document.title = 'Reset password · Ambrosia' }, [])
@@ -25,7 +33,9 @@ export function ForgotPassword() {
   }
   return (
     <Shell title="Reset your password">
-      {state.sent ? (
+      {providers.loading ? <p role="status" className="mt-6 text-sm text-mute">Loading…</p> : providers.data?.password_reset === false ? (
+        <p className="mt-6 text-sm text-mute">This site cannot send reset links. <NoResetEmail /></p>
+      ) : state.sent ? (
         <p role="status" className="mt-4 text-mute">If an account uses <strong className="text-ivory">{email.trim()}</strong>, we have sent it a link to set a new password. It works once, for 60 minutes. Check spam if it does not arrive in a few minutes.</p>
       ) : (
         <form onSubmit={submit} noValidate className="mt-6 space-y-5">

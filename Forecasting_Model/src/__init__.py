@@ -1,2 +1,0 @@
-"""Satellite Insight Engine package."""
-

@@ -7,7 +7,7 @@ import { useSession } from '../../app/session'
 import { safeNext } from '../../app/Guard'
 import { Button, Field, Logo } from '../../components/ui'
 import { validateAuth } from './validate'
-import { CONTACT_EMAIL } from '../../lib/format'
+import { NoResetEmail } from './ResetPages'
 
 const OAUTH_ERRORS = {
   oauth_failed: 'Google sign-in did not complete. Try again or use email.',
@@ -82,9 +82,7 @@ export default function AuthForm({ mode }) {
             onChange={set('password')} onBlur={blur('password')} error={errors.password} hint={signup ? 'At least 10 characters.' : undefined} />
           {!signup && providers.data?.password_reset && <p className="-mt-2 text-right text-sm"><Link to="/forgot-password" className="text-mute underline-offset-4 hover:text-ivory hover:underline">Forgot password?</Link></p>}
           {!signup && providers.data && !providers.data.password_reset && (
-            <p className="-mt-2 text-sm text-faint">Forgot your password? {CONTACT_EMAIL
-              ? <>Email <a className="text-mute underline" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> from the address you signed up with.</>
-              : 'Reset by email is not set up on this site, so ask whoever runs it.'}</p>
+            <p className="-mt-2 text-sm text-faint">Forgot your password? <NoResetEmail /></p>
           )}
           <Button type="submit" loading={busy} className="w-full">{signup ? 'Create account' : 'Sign in'}</Button>
           {signup && <p className="text-xs text-faint">By creating an account you agree to the <Link to="/terms" className="underline hover:text-ivory">terms</Link> and <Link to="/privacy" className="underline hover:text-ivory">privacy notice</Link>.</p>}

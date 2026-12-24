@@ -180,7 +180,7 @@ export default function Landing() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
           <Logo />
           <p>Decision support, not an official warning. Always follow local authorities.</p>
-          <nav aria-label="Footer" className="flex flex-wrap gap-4"><Link to="/methodology" className="hover:text-ivory">Methodology</Link><Link to="/methodology#data" className="hover:text-ivory">Data sources</Link><Link to="/privacy" className="hover:text-ivory">Privacy</Link><Link to="/terms" className="hover:text-ivory">Terms</Link>{CONTACT_EMAIL && <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-ivory">Contact</a>}<Link to="/login" className="hover:text-ivory">Sign in</Link></nav>
+          <nav aria-label="Footer" className="flex flex-wrap gap-4"><Link to="/methodology" className="hover:text-ivory">Methodology</Link><Link to="/methodology#data" className="hover:text-ivory">Data sources</Link><Link to="/privacy" className="hover:text-ivory">Privacy</Link><Link to="/terms" className="hover:text-ivory">Terms</Link>{CONTACT_EMAIL && <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-ivory">Contact</a>}<a href="https://github.com/JayGuri/Ambrosia" className="hover:text-ivory">Source code</a><Link to="/login" className="hover:text-ivory">Sign in</Link></nav>
         </div>
       </footer>
     </div>

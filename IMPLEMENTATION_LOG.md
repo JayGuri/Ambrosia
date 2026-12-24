@@ -117,7 +117,14 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Lifeline on a busy day dropped from about 310 s to under a minute of map downloads: a second server is asked when the first is silent, and all facility types share one query.
 - Fixed: place search stopped when Nominatim refused the free server's shared address. Photon now answers searches, country lookups and the facility fallback; Nominatim adds the outline once a place is chosen, and the page says so when it cannot. A long `Retry-After` can no longer hold up a request.
 
+## Tidy-up (24 December 2026)
+
+- With the owner's approval, removed the original hackathon services (`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`). The last commit with them is `cfbc84f`.
+- `vercel.json` now only switches off deployments from the old Vercel projects.
+- Added the MIT licence and a link to the source code in the footer.
+- Fixed: the password reset page promised an email on a site that cannot send one.
+
 ## Open
 
-- Legacy directories (`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json`) are kept until the owner approves removal. The Mongo → SQL user migration is not built.
+- The Mongo → SQL user migration is not built: accounts from the hackathon version were not carried over.
 - A repeatable live journey spec in CI.

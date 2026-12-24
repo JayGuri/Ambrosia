@@ -175,7 +175,7 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ```bash
 cd backend && ruff check . && pytest -q          # 157 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
-cd frontend && npm run lint && npm test && npm run build   # 40 tests
+cd frontend && npm run lint && npm test && npm run build   # 42 tests
 cd frontend && npx playwright install chromium && npm run e2e   # 4 browser checks
 ```
 
@@ -216,7 +216,7 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 
 ## Repository notes
 
-`api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/GLOBE_FLOOD_DETECTION_INTEGRATION.md` and `vercel.json` are the original hackathon services, kept for reference. Their functionality has been rebuilt in `backend/`; they are not used by the app or the image.
+The original hackathon services were rebuilt in `backend/` and then removed. They are still in the history: [the last version with them](https://github.com/JayGuri/Ambrosia/tree/cfbc84f). `vercel.json` only stops an old Vercel project from deploying this repository.
 
 [MASTER_PLAN.md](MASTER_PLAN.md), [IMPLEMENTATION_LOG.md](IMPLEMENTATION_LOG.md), [PROJECT_AUDIT.md](PROJECT_AUDIT.md) and `docs/history/` record how the project was rebuilt.
 
@@ -224,4 +224,6 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 
 Ambrosia began in 2026 as Team LastStraw's entry to the HackX hackathon. Thanks to [everyone who contributed](https://github.com/JayGuri/Ambrosia/graphs/contributors), and to the public data providers listed above.
 
-No licence has been chosen yet, so the usual copyright rules apply. Ask the owner before reusing the code.
+## Licence
+
+The code is under the [MIT licence](LICENSE). The data Ambrosia reads stays under its providers' own licences.

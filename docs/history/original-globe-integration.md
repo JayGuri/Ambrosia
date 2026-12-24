@@ -1,3 +1,5 @@
+> Historical record of the hackathon version. The app no longer works this way; see [ARCHITECTURE.md](../../ARCHITECTURE.md).
+
 # Cesium Globe & Flood Detection — Integration Plan
 
 This document describes how the Cesium globe, region selection, and flood detection pipeline work end-to-end: **what you collect from users**, **what you display**, **what you send to the backend**, and **what structure the backend must return**. Use it to integrate the feature without mismatches.

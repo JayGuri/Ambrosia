@@ -110,7 +110,7 @@
 - [ ] Playwright E2E (auth/guard offline; analysis journey tagged `@live`). — *offline smoke spec exists; the `@live` analysis journey is not written*
 - [x] Multi-stage `Dockerfile` + `docker-compose.yml` (app + Postgres); verified with `docker compose up`. — *image smoke-tested; compose with Postgres ran a lifeline end to end*
 - [ ] CI: ruff, pytest (offline), vitest, build, npm audit. — *workflow written (ruff, pytest, lint, vitest, build, npm audit, image smoke); it has not run because nothing is pushed*
-- [ ] README rewrite; remove legacy `api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`, `docs/`, `vercel.json` once ported; Mongo→SQL user migration script. — *README rewritten. Legacy removal waits for the owner's go-ahead; Mongo→SQL user migration not built*
+- [x] README rewrite; remove legacy `api/`, `mongo/`, `Forecasting_Model/`, `Flood-infra/`. — *removed 24 Dec 2026 with the owner's approval; Mongo→SQL user migration not built*
 
 ## M10 — Polish & review
 - [x] Visual QA at 1440 / 768 / 390 px on every route; consistency fixes. — *768 px walk found results framed behind the side panel (fixed `9b69511`) and doubled periods in briefings (fixed `692931d`)*
