@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { places } from '../../api/endpoints'
+import { placeOutline, searchPlaces } from '../../lib/geocode'
 import { Spinner } from '../../components/ui'
 
 export default function PlaceSearch({ onPick, value }) {
@@ -18,9 +18,9 @@ export default function PlaceSearch({ onPick, value }) {
     const ctl = new AbortController()
     setState({ items: [], loading: true, error: null, searched: false }) // never show the previous term's results
     const t = setTimeout(() => {
-      places.search(term, ctl.signal).then(
-        (r) => { setState({ items: r.items, loading: false, error: null, searched: true }); setHi(0); setOpen(true) },
-        (e) => e.name !== 'AbortError' && setState({ items: [], loading: false, error: e, searched: true }),
+      searchPlaces(term, ctl.signal).then(
+        (items) => { setState({ items, loading: false, error: null, searched: true }); setHi(0); setOpen(true) },
+        (e) => !ctl.signal.aborted && setState({ items: [], loading: false, error: e, searched: true }),
       )
     }, 300)
     return () => { clearTimeout(t); ctl.abort() }
@@ -36,7 +36,7 @@ export default function PlaceSearch({ onPick, value }) {
     if (!p.boundary && p.osm_type && p.osm_id) {
       // Search results carry a box only. Fetch the real outline, but never hold the person up for it.
       setState((s) => ({ ...s, loading: true }))
-      full = await places.lookup(p, AbortSignal.timeout(6000)).then((r) => r.place, () => null)
+      full = await placeOutline(p)
       if (turn !== latest.current) return // they picked, typed or cleared something else meanwhile
       setState((s) => ({ ...s, loading: false }))
       setBoxed(!full && p.osm_type === 'relation')

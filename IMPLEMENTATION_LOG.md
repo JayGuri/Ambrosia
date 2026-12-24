@@ -124,6 +124,9 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Added the MIT licence and a link to the source code in the footer.
 - Fixed: the password reset page promised an email on a site that cannot send one.
 
+- Fixed: place search still failed when both services refused the server's shared address at once. The visitor's browser now asks Photon first, as it does for weather, and can fetch the outline itself.
+- Fixed: district risk could rank a place against itself. Boundary levels were judged by the units in the place's box, which includes its neighbours; they are now judged inside its real outline. The country comes with the chosen place, so risk no longer needs a lookup.
+
 ## Open
 
 - The Mongo → SQL user migration is not built: accounts from the hackathon version were not carried over.

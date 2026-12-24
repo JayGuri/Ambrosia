@@ -171,7 +171,7 @@ def _is_type(tags: dict[str, str], t: str) -> bool:
 
 def facilities_for(bbox: list[float], types: list[str], caveats: list[str]) -> list[dict[str, Any]]:
     try:  # one query for every type: each extra one can wait minutes when the public servers are busy
-        pts = osm.points(bbox, [sel for t in types for sel in SELECTORS[t]], budget=90)
+        pts = osm.points(bbox, [sel for t in types for sel in SELECTORS[t]], budget=150)
         found = [(t, p) for t in types for p in pts if _is_type(p["tags"], t)]
     except UpstreamError:
         found = [(t, p) for t in types for a in NOMINATIM_AMENITIES[t] for p in places.amenities(bbox, a)]

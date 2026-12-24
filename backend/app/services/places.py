@@ -1,9 +1,11 @@
 """Geocoding on OpenStreetMap data. Photon answers the search box: it is built for search-as-you-type, which
 Nominatim's usage policy rules out. Nominatim (1 request/second, cached) supplies the chosen place's outline. Each
-covers for the other, because either can refuse a hosting provider's shared address."""
+covers for the other, because either can refuse a hosting provider's shared address. For the same reason the browser
+asks Photon itself first (frontend/src/lib/geocode.js) and only falls back to this."""
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
@@ -15,6 +17,8 @@ from shapely.geometry import mapping, shape
 from app.config import get_settings
 from app.services.http import UpstreamError, get_json
 from app.services.iso_countries import ISO3
+
+log = logging.getLogger(__name__)
 
 NOMINATIM = "https://nominatim.openstreetmap.org"
 PHOTON = "https://photon.komoot.io"
@@ -103,12 +107,16 @@ def _photon_place(f: dict[str, Any]) -> dict[str, Any]:
     return {"name": p["name"], "display_name": ", ".join(dict.fromkeys(x for x in parts if x)), "lat": lat, "lon": lon,
             "bbox": [w, s, e, n], "kind": plain_kind(kind or "place"),
             "osm_type": {"N": "node", "W": "way", "R": "relation"}.get(p.get("osm_type")), "osm_id": p.get("osm_id"),
-            "area_km2": None, "boundary": None}
+            "country": p.get("countrycode"), "area_km2": None, "boundary": None}
 
 
 def _photon(path: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-    out = get_json(f"{PHOTON}{path}", service="Place search", params=params, cache_dir=get_settings().http_cache / "photon",
-                   retries=1, timeout=8)
+    try:
+        out = get_json(f"{PHOTON}{path}", service="Place search", params=params,
+                       cache_dir=get_settings().http_cache / "photon", retries=1, timeout=8)
+    except UpstreamError as exc:
+        log.warning("photon %s failed: %s", path, exc)
+        raise
     return [f for f in out.get("features", []) if f.get("properties", {}).get("name")]
 
 

@@ -173,9 +173,9 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 ## Tests
 
 ```bash
-cd backend && ruff check . && pytest -q          # 157 tests; network tests are marked `live` and skipped
+cd backend && ruff check . && pytest -q          # 160 tests; network tests are marked `live` and skipped
 cd backend && pytest -q -m live                  # optional: real Sindh 2022 detection (~1 min)
-cd frontend && npm run lint && npm test && npm run build   # 42 tests
+cd frontend && npm run lint && npm test && npm run build   # 45 tests
 cd frontend && npx playwright install chromium && npm run e2e   # 4 browser checks
 ```
 

@@ -33,7 +33,7 @@ export function buildParams(kind, place, f) {
   const base = { name: place.name, bbox: place.bbox, ...(area ? { boundary: place.boundary } : {}) }
   if (kind === 'detection') return { place: base, pre: f.pre, post: f.post }
   if (kind === 'forecast') return { place: { name: place.name, lat: place.lat, lon: place.lon } }
-  if (kind === 'risk') return { place: { ...base, ...(place.osm_type && place.osm_id ? { osm_type: place.osm_type, osm_id: place.osm_id } : {}) } }
+  if (kind === 'risk') return { place: { ...base, ...(place.country ? { country: place.country } : {}), ...(place.osm_type && place.osm_id ? { osm_type: place.osm_type, osm_id: place.osm_id } : {}) } }
   return {
     place: base,
     flood: f.source === 'detection' ? { source: 'detection', analysis_id: f.detectionId } : { source: 'circle', lat: c.lat, lon: c.lon, radius_m: Number(f.radius) },

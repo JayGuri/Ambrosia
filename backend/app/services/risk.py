@@ -11,6 +11,7 @@ score = 100 * (0.5 H + 0.3 E + 0.2 V), each component in [0, 1] on absolute (not
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import logging
@@ -32,6 +33,7 @@ from app.errors import AnalysisError
 from app.models import Analysis
 from app.services import briefing, osm, pc, places
 from app.services.http import UpstreamError, get_json
+from app.services.iso_countries import ISO3
 from app.services.raster import Grid, make_grid, mosaic, place_geometry, read, slope_deg
 
 log = logging.getLogger(__name__)
@@ -180,21 +182,22 @@ def _ancillary(collection: str, asset: str, grid: Grid, resampling: Resampling, 
                                                    nodata=nodata), items)))
 
 
-def find_units(bbox: list[float], caveats: list[str]) -> tuple[Any, list[dict], str, str]:
+def find_units(place: dict[str, Any], caveats: list[str]) -> tuple[Any, list[dict], str, str]:
     """geoBoundaries (official sources) -> OpenStreetMap -> a labelled grid, in that order."""
-    lon, lat = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
-    try:
-        iso3 = places.country_iso3(lat, lon)
-    except UpstreamError:
-        iso3 = None
+    bbox, area = place["bbox"], place_geometry(place)
+    iso3 = ISO3.get(place.get("country") or "")
+    if iso3 is None:
+        inside = area.representative_point()
+        with contextlib.suppress(UpstreamError):
+            iso3 = places.country_iso3(inside.y, inside.x)
     if iso3:
-        found = osm.geoboundaries_units(bbox, iso3)
+        found = osm.geoboundaries_units(area, iso3)
         if found:
             adm, label, units = found
             label = label or {"ADM1": "state/province", "ADM2": "district", "ADM3": "subdistrict"}[adm]
             return adm, units, label, "geoBoundaries"
     try:
-        found = osm.admin_units(bbox)
+        found = osm.admin_units(area)
     except UpstreamError:
         found = None
     if found:
@@ -209,7 +212,7 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     bbox = params["place"]["bbox"]
     caveats: list[str] = []
     ctx.report("Finding district boundaries", 0.04)
-    admin_level, units, unit_label, source = find_units(bbox, caveats)
+    admin_level, units, unit_label, source = find_units(params["place"], caveats)
     area_geom = place_geometry(params["place"])
     units = [{**u, "geometry": g} for u in units if not (g := u["geometry"].intersection(area_geom)).is_empty
              and g.area > 0.002 * area_geom.area]

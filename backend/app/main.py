@@ -108,7 +108,8 @@ CSP = "; ".join([
     "font-src 'self' data: https://fonts.gstatic.com",
     f"img-src 'self' data: blob: {_TILES}",
     f"connect-src 'self' blob: {_TILES} https://api.razorpay.com https://lumberjack.razorpay.com "
-    "https://api.open-meteo.com https://flood-api.open-meteo.com",
+    "https://api.open-meteo.com https://flood-api.open-meteo.com "
+    "https://photon.komoot.io https://nominatim.openstreetmap.org",
     "worker-src 'self' blob:",
     "frame-src https://api.razorpay.com https://checkout.razorpay.com",
     "frame-ancestors 'none'",

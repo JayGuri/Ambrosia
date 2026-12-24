@@ -140,8 +140,11 @@ def _singular(word: str) -> str:
 
 
 def _fits(units: list[dict[str, Any]], aoi, min_units: int) -> bool:
-    covered = unary_union([u["geometry"] for u in units]).area / aoi.area if units else 0
-    return len(units) >= min_units and covered >= 0.5
+    """Whether the units split the place: enough of them, covering most of it, and none that is nearly all of it (the
+    place itself plus slivers of its neighbours ranks nothing)."""
+    if len(units) < min_units or max(u["geometry"].area for u in units) > 0.9 * aoi.area:
+        return False
+    return unary_union([u["geometry"] for u in units]).area >= 0.5 * aoi.area
 
 
 def _units_in(path: Path, aoi, iso3: str, adm: str) -> list[dict[str, Any]]:
@@ -166,11 +169,10 @@ def _units_in(path: Path, aoi, iso3: str, adm: str) -> list[dict[str, Any]]:
     return units
 
 
-def geoboundaries_units(bbox: list[float], iso3: str, min_units: int = 3,
+def geoboundaries_units(aoi, iso3: str, min_units: int = 3,
                         max_units: int = 40) -> tuple[str, str, list[dict[str, Any]]] | None:
     """Official-source boundaries from geoBoundaries (gbOpen), at the finest ADM level with at most max_units
-    pieces in the area. Returns (adm, unit label e.g. "district"/"county", units)."""
-    aoi = box(*bbox)
+    pieces in `aoi`, the place's real shape. Returns (adm, unit label e.g. "district"/"county", units)."""
     best = None
     cache = get_settings().http_cache / "geoboundaries"
     for adm in ("ADM1", "ADM2", "ADM3"):
@@ -193,14 +195,13 @@ def geoboundaries_units(bbox: list[float], iso3: str, min_units: int = 3,
     return best
 
 
-def admin_units(bbox: list[float], min_units: int = 3, max_units: int = 40) -> tuple[int, list[dict[str, Any]]] | None:
-    """OSM administrative units covering bbox at the coarsest level that splits it into a useful number of pieces.
+def admin_units(aoi, min_units: int = 3, max_units: int = 40) -> tuple[int, list[dict[str, Any]]] | None:
+    """OSM administrative units of `aoi` (the place's real shape) at the coarsest level that splits it usefully.
 
-    Returns (admin_level, [{id, name, geometry (clipped to bbox)}]) or None when OSM has nothing suitable.
+    Returns (admin_level, [{id, name, geometry (clipped to aoi)}]) or None when OSM has nothing suitable.
     """
-    aoi = box(*bbox)
     listing = overpass(f'[out:json][timeout:90];rel["boundary"="administrative"]["admin_level"~"^([4-9]|10)$"]'
-                       f"({_bb(bbox)});out tags bb;")
+                       f"({_bb(list(aoi.bounds))});out tags bb;")
     by_level: dict[int, list[dict]] = {}
     for el in listing.get("elements", []):
         b = el.get("bounds")
@@ -209,14 +210,19 @@ def admin_units(bbox: list[float], min_units: int = 3, max_units: int = 40) -> t
             continue
         rb = box(b["minlon"], b["minlat"], b["maxlon"], b["maxlat"])
         # Skip units that merely brush the AOI, and ones that swallow it whole.
-        if rb.intersection(aoi).area < 0.02 * min(rb.area, aoi.area) or rb.contains(aoi):
+        if rb.intersection(aoi).area < 0.02 * min(rb.area, aoi.area) or rb.buffer(1e-4).contains(aoi):
             continue
         by_level.setdefault(int(lvl), []).append(el)
-    level = next((lv for lv in sorted(by_level) if min_units <= len(by_level[lv]) <= max_units), None)
-    if level is None:
-        return None
-    ids = ",".join(str(el["id"]) for el in by_level[level])
-    data = overpass(f"[out:json][timeout:120];rel(id:{ids});out geom;", timeout=120, budget=240)
+    # Bounding boxes only suggest a level; the shapes decide, so a finer one may be needed.
+    for level in [lv for lv in sorted(by_level) if min_units <= len(by_level[lv]) <= max_units][:3]:
+        units = _osm_units([el["id"] for el in by_level[level]], aoi, max_units)
+        if _fits(units, aoi, min_units):
+            return level, units
+    return None
+
+
+def _osm_units(ids: list[int], aoi, max_units: int) -> list[dict[str, Any]]:
+    data = overpass(f"[out:json][timeout:120];rel(id:{','.join(map(str, ids))});out geom;", timeout=120, budget=150)
     units = []
     for rel in data.get("elements", []):
         geom = _relation_polygon(rel)
@@ -228,7 +234,7 @@ def admin_units(bbox: list[float], min_units: int = 3, max_units: int = 40) -> t
         tags = rel.get("tags", {})
         units.append({"id": f"osm-r{rel['id']}", "name": tags.get("name:en") or tags.get("name") or f"Unit {rel['id']}",
                       "geometry": clipped})
-    return (level, units) if _fits(units, aoi, min_units) else None
+    return units
 
 
 def grid_units(bbox: list[float], target: int = 25) -> list[dict[str, Any]]:

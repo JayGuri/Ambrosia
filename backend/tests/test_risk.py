@@ -61,7 +61,7 @@ def test_grid_units_cover_bbox():
 def sources(monkeypatch):
     left, right = box(73.6, 16.2, 73.7, 16.4), box(73.7, 16.2, 73.8, 16.4)
     monkeypatch.setattr(risk.places, "country_iso3", lambda lat, lon: "IND")
-    monkeypatch.setattr(risk.osm, "geoboundaries_units", lambda bbox, iso3: ("ADM3", "sub-district", [
+    monkeypatch.setattr(risk.osm, "geoboundaries_units", lambda area, iso3: ("ADM3", "sub-district", [
         {"id": "w", "name": "Westvale", "geometry": left}, {"id": "e", "name": "Eastford", "geometry": right}]))
     monkeypatch.setattr(risk.osm, "points", lambda bbox, sel: [{"osm_id": "n1", "lat": 16.3, "lon": 73.75, "tags": {}}])
     monkeypatch.setattr(risk, "rain_72h", lambda pts: [10.0, 140.0])
@@ -132,3 +132,36 @@ def test_boundary_files_are_read_one_feature_at_a_time(tmp_path):
 def test_browser_rain_goes_to_the_nearest_unit():
     sent = [{"lat": 16.0, "lon": 73.0, "mm": 5.04}, {"lat": 16.0, "lon": 74.0, "mm": 80.0}]
     assert risk.nearest_rain(sent, [(16.1, 73.2), (15.9, 73.9)]) == [5.0, 80.0]
+
+
+def test_a_place_is_split_by_units_inside_its_outline_not_its_box(monkeypatch):
+    """A district's box also holds its neighbours, so counting units there once ranked the district against itself."""
+    outline = box(0, 0, 1, 1).union(box(1, 0.9, 2, 1))  # the box around it is mostly someone else's land
+    neighbours = [("Home", box(0, 0, 1, 1)), ("East", box(1, 0, 2, 0.89)), ("Arm", box(1, 0.89, 2, 1.05))]
+    quarters = [(f"Q{i}", box(i / 4, 0, (i + 1) / 4, 1)) for i in range(4)] + [("Q4", box(1, 0.9, 2, 1))]
+    rel = lambda i, g, lvl: {"id": i, "type": "relation", "tags": {"admin_level": str(lvl), "name": g[0]},  # noqa: E731
+                             "bounds": dict(zip(("minlon", "minlat", "maxlon", "maxlat"), g[1].bounds, strict=True)),
+                             "members": [{"type": "way", "role": "outer",
+                                          "geometry": [{"lon": x, "lat": y} for x, y in g[1].exterior.coords]}]}
+    rels = {i: rel(i, g, lvl) for i, (g, lvl) in enumerate([(g, 5) for g in neighbours] + [(g, 6) for g in quarters], 1)}
+
+    def overpass(query, **kw):
+        ids = query.split("rel(id:")[1].split(")")[0].split(",") if "rel(id:" in query else rels
+        return {"elements": [rels[int(i)] for i in ids]}
+    monkeypatch.setattr(osm, "overpass", overpass)
+    level, units = osm.admin_units(outline)
+    assert level == 6 and {u["name"] for u in units} == {"Q0", "Q1", "Q2", "Q3", "Q4"}
+
+
+def test_units_that_are_just_the_place_and_slivers_do_not_fit():
+    area = box(0, 0, 1, 1)
+    slivers = [{"geometry": box(0, 0, 0.98, 1)}, {"geometry": box(0.98, 0, 1, 0.5)}, {"geometry": box(0.98, 0.5, 1, 1)}]
+    assert not osm._fits(slivers, area, 3)
+    assert osm._fits([{"geometry": box(i / 3, 0, (i + 1) / 3, 1)} for i in range(3)], area, 3)
+
+
+def test_the_places_own_country_needs_no_lookup(monkeypatch):
+    monkeypatch.setattr(risk.places, "country_iso3", lambda *a: pytest.fail("looked up"))
+    seen = []
+    monkeypatch.setattr(risk.osm, "geoboundaries_units", lambda area, iso3: seen.append(iso3) or ("ADM2", "district", ["u"]))
+    assert risk.find_units({"bbox": BBOX, "country": "IN"}, [])[1] == ["u"] and seen == ["IND"]

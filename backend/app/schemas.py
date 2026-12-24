@@ -25,6 +25,7 @@ class BBoxPlace(BaseModel):
     bbox: list[float] = Field(min_length=4, max_length=4)
     osm_type: str | None = None
     osm_id: int | None = None
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")  # ISO 3166-1, spares a lookup
     boundary: dict[str, Any] | None = None  # GeoJSON (Multi)Polygon; analyses are clipped to it when present
 
     @field_validator("boundary")
