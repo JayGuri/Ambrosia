@@ -36,7 +36,7 @@ Every picture below is an unedited result.
 <b>Flood detection</b> compares Sentinel-1 radar from two date windows and outlines land that turned to open water. Radar works through cloud and at night.<br><sub>Larkana, Pakistan, 2022</sub></td>
 <td width="50%" valign="top"><img src="frontend/public/results/lifeline.webp" alt="Closed roads, detours and cut-off hospitals in Vashi"><br>
 <b>Who gets cut off?</b><br>
-<b>Lifeline access</b> closes every flooded road, then finds the way to each hospital and school again.<br><sub>Vashi, India: a what-if flood cuts off 25 of 48</sub></td>
+<b>Lifeline access</b> closes every flooded road, then finds the way to each hospital and school again. It also ranks which flooded roads to reopen first.<br><sub>Vashi, India: a what-if flood cuts off 25 of 48</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="frontend/public/results/risk.webp" alt="Kolhapur sub-districts shaded by risk"><br>
@@ -94,9 +94,9 @@ flowchart LR
 | Detection | Median radar composites before and after; change in dB; automatic Otsu threshold when the data splits cleanly, a fixed one otherwise; permanent water and steep slopes removed |
 | Forecast | Gradient-boosted trees on rain, soil moisture and river flow; calibrated; cross-validated by flood event |
 | Risk | Open formula: hazard, exposure and vulnerability per sub-district. The weights are shown in every report |
-| Lifeline | Shortest paths on the road network before and during the flood; a facility is "limited" from a 20 % detour |
+| Lifeline | Shortest paths on the road network before and during the flood; a facility is "limited" from a 20 % detour. Flooded stretches are ranked by how many stranded facilities each one reconnects per kilometre cleared |
 
-**Built to run on very little.** All four analyses finish on a server with 512 MB of memory and a tenth of a CPU: satellite scenes are read at the detail needed, and country-sized boundary files are read one district at a time. The visitor's browser fetches the weather, so visitors don't share one free allowance; the server checks the values are possible, and the report says where they came from.
+**Built to run on very little.** All four analyses finish on a server with 512 MB of memory and a tenth of a CPU: satellite scenes are read at the detail needed, and country-sized boundary files are read one district at a time. Road networks are flat arrays rather than graph objects: all of Greater Mumbai (330,000 road points) takes about 110 MB and 3 seconds on a laptop, where the usual library needed 1.4 GB and a minute. The visitor's browser fetches the weather and the roads, so visitors don't share one free allowance; the server checks what it is given, uses it for that visitor only, and the report says where it came from.
 
 **Built for real users.** Password sign-in with limits on repeated attempts, sign out everywhere, data export and account deletion. Keyboard and screen-reader support, reduced motion, and a layout made for phones.
 
@@ -147,6 +147,8 @@ python -m ml.train                        # grouped 5-fold CV by event, isotonic
 1. Create a free Postgres database at [neon.tech](https://neon.tech) and copy its pooled connection string.
 2. In Render choose **New > Blueprint**, pick this repository, and fill in `DATABASE_URL` (the Neon string) and `FRONTEND_URL` (the `https://….onrender.com` address Render shows). `render.yaml` sets everything else; migrations run on start.
 3. Optional: SMTP settings for password-reset emails, and Google sign-in (below).
+
+**Keep it awake (optional).** A free uptime monitor that opens `/api/health` every 10 minutes stops Render from putting the site to sleep. That address never touches the database, so Neon can still sleep: its free plan covers about 400 waking hours a month. One site awake all month uses about 744 of Render's 750 free hours, so only do this if it is the only free service in your Render account. `/api/health/db` checks the database.
 
 **Google sign-in** is free and takes about five minutes. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), create a project and set up the consent screen as **External**. Add a **Web application** client whose authorised redirect URI is `<FRONTEND_URL>/api/auth/google/callback`. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then publish the app under **Audience** so that anyone can sign in. The button appears once both values are set.
 
@@ -211,7 +213,8 @@ Data © their providers; OpenStreetMap data © OpenStreetMap contributors (ODbL)
 - Radar sees open water: floods under dense canopy or between tall buildings can be missed; smooth sand and wet snow can look like water. Depth is a proxy class, not a measurement.
 - The forecast is trained on reported events, which over-represent populated, well-covered regions. Its probabilities are calibrated on that population, not guaranteed elsewhere.
 - The risk score is a transparent relative index, not a validated loss model. On very flat floodplains the low-lying share saturates at 100 %.
-- Lifeline access needs OpenStreetMap's free public servers. When they are all busy the run fails, doesn't count towards the daily limit, and can be retried.
+- Lifeline access needs OpenStreetMap's free public servers. The browser asks them first and our server is the backup. When all of them are busy the run fails, doesn't count towards the daily limit, and can be retried.
+- "Roads to reopen first" knows where the water is, not how deep it is or whether a road is damaged.
 - Road and facility results depend on OpenStreetMap coverage. Shallow water that vehicles can cross is treated as closed.
 
 ## Repository notes

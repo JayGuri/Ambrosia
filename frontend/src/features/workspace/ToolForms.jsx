@@ -7,6 +7,7 @@ import { DATE_PRESETS, presetWindows, validateWindows } from '../../lib/dates'
 import { KIND_LABEL, ymd, when } from '../../lib/format'
 import { useQuery } from '../../lib/useQuery'
 import { withWeather } from '../../lib/weather'
+import { sendMap } from '../../lib/osm'
 import { toast } from '../../app/toast'
 
 export const TOOLS = ['detection', 'forecast', 'risk', 'lifeline']
@@ -14,7 +15,7 @@ const BLURB = {
   detection: 'Find newly flooded land from Sentinel-1 radar by comparing a reference period with the period you want to check.',
   forecast: 'A 7-day flood signal at the place centre from ECMWF forecasts, soil moisture and river discharge.',
   risk: 'Rank the districts inside this place by hazard, exposure and vulnerability.',
-  lifeline: 'See which hospitals and schools are cut off by road.',
+  lifeline: 'See which hospitals and schools are cut off by road, and which flooded roads to reopen first.',
 }
 const FACILITIES = [['hospital', 'Hospitals'], ['clinic', 'Clinics'], ['school', 'Schools'], ['fire_station', 'Fire stations'], ['police', 'Police'], ['shelter', 'Shelters']]
 // Mirrors backend LIMITS_KM2 and bbox_area_km2 (schemas.py): the server limits on the bounding box, not the outline.
@@ -115,7 +116,9 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
     if (Object.keys(errs).length) return
     setBusy(true)
     try {
-      const { analysis } = await analyses.create(kind, await withWeather(kind, buildParams(kind, place, fx)))
+      const params = buildParams(kind, place, fx)
+      const [ready] = await Promise.all([withWeather(kind, params), sendMap(kind, params)])
+      const { analysis } = await analyses.create(kind, ready)
       onSubmitted(analysis)
       useSession.getState().refresh()
     } catch (err) {
@@ -200,7 +203,7 @@ export default function ToolForm({ place, onSubmitted, initial, pins = {}, pick,
         </fieldset>
       )}
       </div>
-      <Button type="submit" loading={busy} disabled={!!blocker} aria-describedby={blocker ? 'run-blocker' : undefined} className="w-full">{busy ? 'Starting…' : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
+      <Button type="submit" loading={busy} disabled={!!blocker} aria-describedby={blocker ? 'run-blocker' : undefined} className="w-full">{busy ? (kind === 'lifeline' ? 'Downloading roads…' : 'Starting…') : `Run ${KIND_LABEL[kind].toLowerCase()}`}</Button>
       {blocker && <p id="run-blocker" className="text-center text-xs text-sev-moderate">{blocker}</p>}
       {errors.form && <p role="alert" className="text-sm text-sev-severe">{errors.form}</p>}
       <Usage />

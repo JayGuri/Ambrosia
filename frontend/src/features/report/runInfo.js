@@ -1,5 +1,5 @@
-import { day, fmt, signal, when } from '../../lib/format'
-import { STATUS_HEX, LEVEL_HEX, LEVEL_LABEL } from '../../lib/severity'
+import { day, fmt, ordinal, signal, when } from '../../lib/format'
+import { REOPEN_HEX, STATUS_HEX, LEVEL_HEX, LEVEL_LABEL } from '../../lib/severity'
 
 const span = (w) => (w ? `${day(w.start)} to ${day(w.end)}` : '–')
 const yearsOf = (...ws) => [...new Set(ws.filter(Boolean).flatMap((w) => [w.start.slice(0, 4), w.end.slice(0, 4)]))].join(', ')
@@ -53,6 +53,12 @@ export function sources(a) {
     ...(p.flood?.source === 'circle' ? [] : ['Flood outline: contains modified Copernicus Sentinel data, from your flood detection.'])]
 }
 
+/** One step of "roads to reopen first" in words: what to clear and who it reconnects. */
+export const reopenRoads = (s) => `${s.flooded_m >= 1000 ? `${fmt(s.flooded_m / 1000, 1)} km` : `${s.flooded_m} m`} of ${s.roads.join(', ')}`
+export const reopenNames = (s, n = 4) => s.reconnects.slice(0, n).map((f) => f.name).join(', ') + (s.reconnects.length > n ? ` and ${s.reconnects.length - n} more` : '')
+/** Why the list is empty although facilities are cut off. Null when there is nothing to explain (or the run is older). */
+export const reopenNote = (r) => (r.reopen && !r.reopen.length && r.summary.cut_off ? 'Every cut-off facility here stands in the water itself, so clearing roads would not reconnect it.' : null)
+
 /** The analysis's main GeoJSON file name, if it has one. */
 export const geojsonFile = (a) => a.result?.flood_geojson_file || a.result?.districts_file || a.result?.layers_file || null
 
@@ -62,19 +68,21 @@ const LAYER_STYLE = {
   blocked_road: { z: 1, stroke: '#f05258', strokeWidth: 3, label: 'Road closed by the flood' },
   route_baseline: { z: 2, stroke: '#a0aab8', strokeWidth: 1.5, dash: '6 5', label: 'Normal route' },
   route_crisis: { z: 3, stroke: '#F2D16D', strokeWidth: 2.5, label: 'Route with roads closed' },
-  facility: { z: 4 }, hub: { z: 5, fill: '#07090e', stroke: '#F2D16D', strokeWidth: 3, label: 'Routes start here' },
+  reopen: { z: 4, stroke: REOPEN_HEX, strokeWidth: 6 },
+  facility: { z: 5 }, hub: { z: 6, fill: '#07090e', stroke: '#F2D16D', strokeWidth: 3, label: 'Routes start here' },
 }
 export function mapStyle(kind, props = {}) {
   if (kind === 'detection') return { ...LAYER_STYLE.flood, label: 'Newly flooded land' }
   if (kind === 'risk') return { z: 0, fill: LEVEL_HEX[props.level] || LEVEL_HEX.none, fillOpacity: 0.5, stroke: '#ffffff', strokeWidth: 1, label: `${props.name}: ${Math.round(props.score)} of 100` }
   const s = LAYER_STYLE[props.layer]
+  if (props.layer === 'reopen') return { ...s, label: `Reopen ${ordinal(props.rank)}: ${props.name}` }
   if (!s || props.layer !== 'facility') return s || null
   return { ...s, fill: STATUS_HEX[props.status] || STATUS_HEX.limited, stroke: '#07090e', strokeWidth: 1.5, label: `${props.name || 'Unnamed facility'}: ${(props.status || '').replace('_', ' ')}` }
 }
 export function mapLegend(kind) {
   if (kind === 'detection') return [['#4fb8ff', 'Newly flooded']]
   if (kind === 'risk') return ['severe', 'high', 'moderate', 'low', 'none'].map((l) => [LEVEL_HEX[l], l === 'none' ? 'Very low risk' : `${LEVEL_LABEL[l]} risk`])
-  return [['#4fb8ff', 'Flooded area'], ['#f05258', 'Closed road'], ['#a0aab8', 'Normal route'], ['#F2D16D', 'Route with roads closed'], [STATUS_HEX.accessible, 'Reachable'], [STATUS_HEX.limited, 'Long detour'], [STATUS_HEX.cut_off, 'Cut off']]
+  return [['#4fb8ff', 'Flooded area'], ['#f05258', 'Closed road'], ['#a0aab8', 'Normal route'], ['#F2D16D', 'Route with roads closed'], [REOPEN_HEX, 'Reopen first'], [STATUS_HEX.accessible, 'Reachable'], [STATUS_HEX.limited, 'Long detour'], [STATUS_HEX.cut_off, 'Cut off']]
 }
 
 /** The report's main table as CSV rows (header first). */

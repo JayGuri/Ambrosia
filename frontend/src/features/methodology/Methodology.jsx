@@ -124,6 +124,7 @@ export default function Methodology() {
         </Sec>
         <Sec id="lifeline" title="Lifeline access">
           <p>We download the drivable road network, remove roads that intersect the flood, and compare shortest paths from a hub to each facility before and during the flood. A facility is <em>limited</em> if the detour is 20% or more longer and <em>cut off</em> if no route remains or it stands in the water. The hub is the place centre unless you choose one; if the centre is flooded, routes start from the nearest dry road and the report says how far away that is.</p>
+          <p className="mt-3"><strong>Roads to reopen first.</strong> For every facility that is cut off but stands on dry ground, we find the way in that crosses the least flooded road. We then rank those flooded stretches by how many facilities each one reconnects per kilometre cleared, treating anything under 250 m as 250 m so that a puddle does not outrank a main road. Each step assumes the ones above it are done. The ranking knows where the water is, not how deep it is or whether a road is damaged, so check on the ground before sending anyone.</p>
         </Sec>
         <Sec id="limitations" title="Limitations">
           <ul className="list-disc space-y-2 pl-5 marker:text-gold">

@@ -47,7 +47,6 @@ def upload(key: Annotated[str, Path(pattern=r"^[0-9a-f]{40}$")], body: Annotated
         raise ApiError(429, "rate_limited", f"Too many map uploads. Try again in {wait // 60 + 1} minutes.")
     path = osm.visitor_file(user.id, key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    osm.prune_visitor_files()
     part = path.with_suffix(".part")
     unzip, size = zlib.decompressobj(31), 0
     try:
@@ -63,6 +62,7 @@ def upload(key: Annotated[str, Path(pattern=r"^[0-9a-f]{40}$")], body: Annotated
         if not unzip.eof:
             raise zlib.error("incomplete")
         part.replace(path)
+        osm.prune_visitor_files()
     except zlib.error:
         raise ApiError(422, "validation_error", "The map download is not valid gzip data.") from None
     finally:

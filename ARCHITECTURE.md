@@ -12,7 +12,7 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
                                         │    ├─ sar/       Sentinel-1 RTC change detection   ← Planetary Computer STAC
                                         │    ├─ forecast/  calibrated flood-probability model ← Open-Meteo (ERA5, forecast, GloFAS)
                                         │    ├─ risk       unit hazard × exposure × vulnerability ← geoBoundaries / OSM admin, Cop-DEM, WorldCover, JRC GSW, HRSL
-                                        │    └─ lifeline   road-network accessibility (OSMnx graph + Dijkstra) ← OSM via Overpass
+                                        │    └─ lifeline   road-network accessibility + roads to reopen first (NumPy arrays + SciPy Dijkstra) ← OSM via Overpass
                                         ├─ billing     Razorpay orders + signature verification, plan quotas
                                         └─ SQLAlchemy ─▶ SQLite (dev/test) | PostgreSQL (prod)
 ```
@@ -32,7 +32,8 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | D7 | SQLAlchemy 2 + Alembic; SQLite default, Postgres via `DATABASE_URL` | MongoDB | Relational ownership (user → analyses), migrations, zero-setup dev |
 | D8 | Deterministic briefing generated from computed numbers, with caveats | LLM narrative | No hallucinated figures; works with no keys. An LLM rewrite would have to be rejected whenever it introduces a number absent from the source; not built |
 | D9 | **No mock data anywhere.** A failure is shown as a failure with its reason and a retry. | "Simulated" fallbacks | Honesty is a product requirement |
-| D10 | Every upstream call is budgeted: our own Overpass client rotates three mirrors within a time budget; OSM roads are fetched with it and only *built* by OSMnx | OSMnx's downloader | OSMnx retries 429/502/504 forever, which hung jobs for minutes or indefinitely |
+| D10 | Every upstream call is budgeted: our own Overpass client rotates three mirrors within a time budget; `services/roads.py` reads the reply one element at a time into flat arrays and routes with SciPy | OSMnx (download and graph) | OSMnx retries 429/502/504 forever, which hung jobs; and its graph of Greater Mumbai took 1.4 GB, which would kill a 512 MB server. Distances are identical |
+| D12 | The visitor's browser downloads OSM roads and places and uploads them (`PUT /api/osm/{key}`); kept for that user only, size-, count- and time-limited, parsed defensively, noted in the report. The server's own download is the fallback | Server only | Overpass rations by address and free hosts share one: 1 to 5 s from a browser, minutes from the server |
 | D11 | Analyses clip to the place's real outline (Nominatim polygon, validated) when one exists, not its bounding box | bbox only | A district's bbox can be 2× its area; counts must be inside the place |
 
 ## 3. Data sources (free and keyless unless noted)
@@ -49,7 +50,7 @@ Browser ── React SPA (Vite) ──/api──▶ FastAPI "ambrosia" (one proc
 | Open-Meteo forecast | Next 7–16 days precipitation, soil moisture. Fetched by the visitor's browser (`frontend/src/lib/weather.js`), because hosts on shared IPs exhaust the free quota; the server checks ranges and falls back to its own request | REST |
 | Open-Meteo Flood API (GloFAS) | River discharge forecast + reanalysis | REST |
 | GDACS events API | Flood ground truth for training | REST |
-| Photon / Nominatim / Overpass (OSM) | Search as you type (Photon, asked by the visitor's browser, then by the server), outlines (Nominatim, by the server, then by the browser); Accept-Language forwarded; fallback admin units, facilities, roads | REST (UA, cache, 3 Overpass mirrors) |
+| Photon / Nominatim / Overpass (OSM) | Search as you type (Photon, asked by the visitor's browser, then by the server), outlines (Nominatim, by the server, then by the browser); Accept-Language forwarded; fallback admin units, facilities, roads (Overpass, asked by the browser, then by the server) | REST (UA, cache, 5 Overpass addresses) |
 | Razorpay *(keys)* | Paid plans | `RAZORPAY_KEY_ID/SECRET`, server-side only |
 | Google OAuth *(keys)* | Social login | `GOOGLE_CLIENT_ID/SECRET` |
 
@@ -59,7 +60,7 @@ Base path `/api`. JSON. Session cookie `ambrosia_session`. Everything except `he
 
 **Error shape (all non-2xx):** `{"error": {"code": "snake_case", "message": "Human sentence.", "details": object|null}}`
 HTTP codes: `unauthorized`, `invalid_credentials`, `not_found`, `validation_error` (422, `details.fields: {field: msg}`), `payload_too_large` (413, body > 1 MB), `rate_limited` (429 + `Retry-After`), `quota_exceeded` (429), `model_unavailable` (503, forecast refused before queuing, quota untouched), `provider_disabled` / `billing_disabled` (503), `upstream_unavailable` (502/503), `conflict` (409), `invalid_signature` (400), `internal` (500).
-Analysis failure codes (in `analysis.error.code`): `no_scenes`, `no_coverage` (detection) · `no_units` (risk) · `bad_flood_source`, `hub_flooded`, `no_facilities`, `no_roads` (lifeline) · `upstream_unavailable`, `timeout`, `interrupted`, `internal`, `unsupported`.
+Analysis failure codes (in `analysis.error.code`): `no_scenes`, `no_coverage` (detection) · `no_units` (risk) · `bad_flood_source`, `hub_flooded`, `no_facilities`, `no_roads`, `too_many_roads` (lifeline) · `upstream_unavailable`, `timeout`, `interrupted`, `internal`, `unsupported`.
 OAuth redirects: `/login?error=oauth_failed|account_exists` (an email that already has a password or another Google account is never auto-linked).
 
 ### Types
@@ -87,7 +88,10 @@ Briefing = { source: "rules"|"llm", headline: string, bullets: string[], caveats
 
 | Method | Path | Input | Output |
 |---|---|---|---|
-| GET | `/health` | — | `{status:"ok"|"degraded", version, checks:{db:bool}}` |
+| GET | `/health` | — | `{status:"ok", version}`; never touches the database, so uptime checks don't keep Neon awake |
+| GET | `/health/db` | — | `{status:"ok"|"degraded", version, checks:{db:bool}}` |
+| POST | `/osm/queries` | an analysis request | `{queries:[{key, query}]}`: Overpass queries for the browser to run; empty when the server already has them |
+| PUT | `/osm/{key}` | gzipped Overpass reply, ≤ 8 MB (80 MB unpacked) | `204` |
 | GET | `/auth/providers` | — | `{google: bool}` |
 | POST | `/auth/signup` | `{email, password (≥10 chars), name?}` | `201 {user}` + cookie · `409 conflict` |
 | POST | `/auth/login` | `{email, password}` | `{user}` + cookie · `401 invalid_credentials` · `429` per email+IP (10 / 15 min), per IP (50; IPv6 by /64) and per account (100, skipped for a signed trusted-device cookie) |
@@ -167,7 +171,9 @@ LifelineResult = {
   summary: { total, accessible, limited, cut_off, roads_blocked_km },
   facilities: [{ id, name, type, lat, lon, status:"accessible"|"limited"|"cut_off",
                  baseline_m|null, crisis_m|null, detour_factor|null }],
-  layers_file: "lifeline.geojson",  // properties.layer ∈ flood | blocked_road | route_baseline | route_crisis | facility | hub
+  reopen: [{ rank, roads: string[], flooded_m, lat, lon, reconnects:[{id, name, type}] }],  // ≤ 5, best first; each assumes the ones above
+  map_from_browser: bool,
+  layers_file: "lifeline.geojson",  // properties.layer ∈ flood | blocked_road | reopen | route_baseline | route_crisis | facility | hub
   briefing: Briefing
 }
 ```

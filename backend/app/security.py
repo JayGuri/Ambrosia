@@ -71,15 +71,18 @@ def _unauthorized() -> ApiError:
     return ApiError(401, "unauthorized", "Please sign in to continue.")
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    token = request.cookies.get(COOKIE)
-    if not token:
-        raise _unauthorized()
+def session_claims(request: Request) -> dict | None:
+    """The signed contents of the session cookie, or None. Doesn't check the database: use current_user for access."""
     try:
-        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO])
+        payload = jwt.decode(request.cookies.get(COOKIE) or "", get_settings().jwt_secret, algorithms=[ALGO])
     except jwt.PyJWTError:
-        raise _unauthorized() from None
-    if payload.get("typ") != "session":
+        return None
+    return payload if payload.get("typ") == "session" else None
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+    payload = session_claims(request)
+    if payload is None:
         raise _unauthorized()
     user = db.get(User, payload.get("sub"))
     if user is None or payload.get("tv", 0) != (user.token_version or 0):  # revoked by a later password change

@@ -87,11 +87,68 @@ def test_upload_limits(client, no_mirrors, monkeypatch):
     assert not folder.exists() or not list(folder.iterdir())
 
 
-def test_old_uploads_are_cleared_away(client, no_mirrors):
+def test_old_uploads_are_cleared_away(client, no_mirrors, monkeypatch):
     signup(client, "one@example.org")
-    for i in range(osm.VISITOR_FILES + 5):
+    for i in range(osm.VISITOR_FILES_EACH + 5):
         assert client.put(f"/api/osm/{i:040x}", content=pack([]), headers={"Content-Type": "application/gzip"}).status_code == 204
-    assert len(list(osm.visitor_file("x", "y").parent.iterdir())) == osm.VISITOR_FILES
+    folder = osm.visitor_file("x", "y").parent
+    assert len(list(folder.iterdir())) == osm.VISITOR_FILES_EACH
+    monkeypatch.setattr(osm, "VISITOR_BYTES", 40)  # each file here is 16 bytes
+    osm.prune_visitor_files()
+    assert len(list(folder.iterdir())) == 2
+
+
+def test_too_many_roads_is_explained_and_not_retried(client, no_mirrors, monkeypatch):
+    from app.services import roads
+    monkeypatch.setattr(roads, "MAX_POINTS", 10)
+    signup(client, "one@example.org")
+    send(client, payload(FLOOD), [grid_elements(), HOSPITAL])
+    a = client.post("/api/analyses", json=payload(FLOOD)).json()["analysis"]
+    assert a["error"]["code"] == "too_many_roads" and no_mirrors == []
+
+
+def test_large_uploads_need_a_session_take_turns_and_time_out():
+    import asyncio
+
+    from fastapi import Response
+
+    from app.main import BodyLimit
+    from app.models import User
+    from app.security import issue_session
+
+    def cookie(uid):
+        r = Response()
+        issue_session(r, User(id=uid, token_version=0))
+        return r.headers["set-cookie"].split(";")[0].encode()
+
+    async def app(scope, receive, send):
+        await receive()
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+
+    async def put(limit, receive, who=None):
+        sent = []
+
+        async def send(m):
+            sent.append(m)
+        await limit({"type": "http", "method": "PUT", "path": "/api/osm/x", "headers": [(b"cookie", cookie(who))] if who else []}, receive, send)
+        return sent[0]["status"]
+
+    async def big():
+        return {"type": "http.request", "body": b"0" * 500, "more_body": False}
+
+    async def never():
+        await asyncio.sleep(60)
+
+    async def scenario():
+        limit = BodyLimit(app, 100, {"/api/osm/": 1000})
+        limit.LARGE_S = 0.3
+        assert await put(limit, big) == 413 and await put(limit, big, "ana") == 204
+        slow = [asyncio.create_task(put(limit, never, "ana")) for _ in range(2)]
+        await asyncio.sleep(0.05)
+        assert await put(limit, big, "ana") == 503 and await put(limit, big, "bob") == 204  # ana can't crowd bob out
+        assert [await t for t in slow] == [408, 408] and limit.large == []
+
+    asyncio.run(scenario())
 
 
 def test_queries_match_what_the_analysis_asks(client, no_mirrors):

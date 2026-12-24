@@ -8,6 +8,7 @@ import json
 import logging
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
@@ -18,6 +19,7 @@ from shapely.geometry import LineString, MultiPolygon, Polygon, box, shape
 from shapely.ops import linemerge, polygonize, unary_union
 
 from app.config import get_settings
+from app.errors import AnalysisError
 from app.services.http import UpstreamError, _client, download, iter_items, request_json
 
 log = logging.getLogger(__name__)
@@ -32,7 +34,7 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
 
 HEDGE_S = 12.0  # how long one mirror may stay silent before a second is asked alongside it
 VISITOR_TTL_S = 3600
-VISITOR_FILES = 20  # kept for everyone together, newest first: the disk is small, and losing one only costs time
+VISITOR_FILES_EACH, VISITOR_BYTES = 6, 300 << 20  # per user, and for everyone together; losing a file only costs time
 VISITOR_MAX_JSON = 3 << 20  # visitors' files read whole; road networks are read piece by piece and may be bigger
 BROWSER_MAP = ("The roads and places for this run were downloaded from OpenStreetMap by the browser of the person who ran "
                "it. The server checked that they are well formed, not that they are true.")
@@ -54,8 +56,12 @@ def visitor_file(user_id: str, key: str) -> Path:
 def prune_visitor_files() -> None:
     with contextlib.suppress(OSError):  # another request may be tidying up too
         files = sorted((get_settings().http_cache / "visitor").glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-        for i, f in enumerate(files):
-            if i >= VISITOR_FILES - 1 or time.time() - f.stat().st_mtime > VISITOR_TTL_S:
+        total, each = 0, Counter()
+        for f in files:
+            stat, owner = f.stat(), f.name.rsplit("-", 1)[0]
+            total += stat.st_size
+            each[owner] += 1
+            if each[owner] > VISITOR_FILES_EACH or total > VISITOR_BYTES or time.time() - stat.st_mtime > VISITOR_TTL_S:
                 f.unlink(missing_ok=True)
 
 
@@ -145,6 +151,9 @@ def overpass(query: str, timeout: float = 60, budget: float = 150, parse: Callab
                 except ValueError as exc:
                     part.unlink(missing_ok=True)
                     raise UpstreamError("OpenStreetMap", "a garbled reply") from exc
+                except AnalysisError:  # a good reply that can't be used, such as too many roads: asking again won't help
+                    part.unlink(missing_ok=True)
+                    raise
             except UpstreamError as exc:
                 log.info("overpass mirror %s failed: %s", url, exc)
                 last = exc

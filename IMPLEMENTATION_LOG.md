@@ -127,6 +127,14 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Fixed: place search still failed when both services refused the server's shared address at once. The visitor's browser now asks Photon first, as it does for weather, and can fetch the outline itself.
 - Fixed: district risk could rank a place against itself. Boundary levels were judged by the units in the place's box, which includes its neighbours; they are now judged inside its real outline. The country comes with the chosen place, so risk no longer needs a lookup.
 
+## Speed, memory and roads to reopen first (24 December 2026)
+
+- Found: a lifeline check on a big city could take the live site down. Building Greater Mumbai's roads needed about 1.4 GB; the server has 512 MB. The network is now flat arrays (`services/roads.py`): about 110 MB. OSMnx, NetworkX and GeoPandas are no longer needed.
+- Lifeline waited minutes for roads because Overpass rations the host's shared address. The visitor's browser now downloads them. District risk gets its hospitals the same way.
+- Found: a route could start on a one-way stub at the edge of the map, from which nothing can be reached. Starts are now chosen from roads that can be driven both to and from.
+- Found: the host's health check queried the database, which kept Neon awake whenever the site was up. It no longer does.
+- New: lifeline ranks which flooded roads to reopen first, by the facilities each stretch reconnects per kilometre cleared.
+
 ## Open
 
 - The Mongo → SQL user migration is not built: accounts from the hackathon version were not carried over.

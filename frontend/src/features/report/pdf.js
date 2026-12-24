@@ -1,5 +1,5 @@
 import { KIND_LABEL, when, fmt, signal, day } from '../../lib/format'
-import { panelKey, periodLine, runLines, sources } from './runInfo'
+import { panelKey, periodLine, reopenNames, reopenNote, reopenRoads, runLines, sources } from './runInfo'
 
 async function imageData(url) {
   try {
@@ -13,7 +13,7 @@ export function summaryLines(a) {
   if (a.kind === 'detection') return [`Severity: ${r.severity} (confidence ${r.confidence.level})`, `Newly flooded: ${fmt(r.stats.flood_km2)} km2, ${fmt(r.stats.flood_pct)}% of the ${fmt(r.stats.land_km2 ?? r.stats.aoi_km2, 0)} km2 of land the radar saw (place: ${fmt(r.stats.aoi_km2, 0)} km2)`, `Permanent water excluded: ${fmt(r.stats.permanent_water_km2)} km2`, `Scenes: ${r.stats.scenes_pre} before, ${r.stats.scenes_post} after; threshold ${fmt(r.stats.threshold_db, 2)} dB (${r.stats.threshold_method})`]
   if (a.kind === 'forecast') return [`Highest flood signal: ${signal(r.peak.probability)} on ${day(r.peak.date)} (${r.peak.level}). The signal is not a chance of flooding.`, ...r.days.map((d) => `${day(d.date)}: signal ${signal(d.probability)}, rain ${fmt(d.precip_mm)} mm`)]
   if (a.kind === 'risk') return r.districts.slice(0, 15).map((d, i) => `${i + 1}. ${d.name}: score ${fmt(d.score, 0)}${d.rain_points ? ` (${d.rain_points} from forecast rain)` : ''}, ${d.level}, pop ${fmt(d.population, 0)}`)
-  return [...(r.flood_source === 'circle' ? ['Scenario: roads inside a drawn circle are treated as flooded. No flood was observed.'] : []), `Facilities: ${r.summary.total}; accessible ${r.summary.accessible}, limited ${r.summary.limited}, cut off ${r.summary.cut_off}`, `Blocked roads: ${fmt(r.summary.roads_blocked_km)} km`, ...r.facilities.filter((f) => f.status !== 'accessible').slice(0, 20).map((f) => `${f.name} (${f.type}): ${f.status}`)]
+  return [...(r.flood_source === 'circle' ? ['Scenario: roads inside a drawn circle are treated as flooded. No flood was observed.'] : []), `Facilities: ${r.summary.total}; accessible ${r.summary.accessible}, limited ${r.summary.limited}, cut off ${r.summary.cut_off}`, `Blocked roads: ${fmt(r.summary.roads_blocked_km)} km`, ...(r.reopen || []).map((x) => `Reopen ${x.rank}: ${reopenRoads(x)}. Reconnects ${reopenNames(x, 8)}`), ...[reopenNote(r)].filter(Boolean), ...r.facilities.filter((f) => f.status !== 'accessible').slice(0, 20).map((f) => `${f.name} (${f.type}): ${f.status}`)]
 }
 
 /** jsPDF is imported on demand so it never touches the main bundle. */

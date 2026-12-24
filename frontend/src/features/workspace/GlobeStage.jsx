@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import * as Cesium from 'cesium'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import { analyses } from '../../api/endpoints'
-import { LEVEL_HEX, LEVEL_LABEL, STATUS_HEX } from '../../lib/severity'
-import { day, signal } from '../../lib/format'
+import { LEVEL_HEX, LEVEL_LABEL, REOPEN_HEX, STATUS_HEX } from '../../lib/severity'
+import { day, ordinal, signal } from '../../lib/format'
 
 window.CESIUM_BASE_URL = '/cesium/'
 const TOKEN = import.meta.env.VITE_CESIUM_TOKEN
@@ -66,7 +66,7 @@ const wholeGlobe = (v) => {
 const LEGEND = {
   detection: [['overlay', [['#4fb8ff', 'Newly flooded (radar)']]], ['polygons', [['#4fb8ff', 'Flood outlines', 'line']]]],
   risk: [['districts', ['severe', 'high', 'moderate', 'low', 'none'].map((l) => [LEVEL_HEX[l], l === 'none' ? 'Very low risk' : `${LEVEL_LABEL[l]} risk`])]],
-  lifeline: [['flood', [['#4fb8ff', 'Flooded area (or what-if circle)']]], ['blocked_road', [['#f05258', 'Closed road', 'line']]], ['route_baseline', [['#a0aab8', 'Normal route', 'dash']]], ['route_crisis', [['#F2D16D', 'Route with roads closed', 'line']]],
+  lifeline: [['flood', [['#4fb8ff', 'Flooded area (or what-if circle)']]], ['blocked_road', [['#f05258', 'Closed road', 'line']]], ['route_baseline', [['#a0aab8', 'Normal route', 'dash']]], ['route_crisis', [['#F2D16D', 'Route with roads closed', 'line']]], ['reopen', [[REOPEN_HEX, 'Reopen first', 'line']]],
     ['facility', [[STATUS_HEX.accessible, 'Reachable'], [STATUS_HEX.limited, 'Long detour'], [STATUS_HEX.cut_off, 'Cut off']]]],
   forecast: [['marker', ['severe', 'high', 'moderate', 'low', 'none'].map((l) => [LEVEL_HEX[l], l === 'none' ? 'No signal' : `${LEVEL_LABEL[l]} signal`])]],
 }
@@ -89,6 +89,7 @@ function describe(e, analysis) {
   if (layer === 'facility') return `${p('name') || 'Unnamed facility'} · ${{ accessible: 'reachable', limited: 'long detour', cut_off: 'cut off' }[p('status')] || p('status')}`
   if (layer === 'hub') return 'Routes start here'
   if (layer === 'flood') return analysis?.params?.flood?.source === 'circle' ? 'Scenario circle (treated as flooded)' : 'Flood area'
+  if (layer === 'reopen') return `Reopen ${ordinal(p('rank'))}: ${p('name')}`
   if (layer === 'blocked_road') return 'Road closed by the flood'
   if (analysis?.kind === 'detection' && e.polygon) return 'Newly flooded land'
   if (e.__pin) return e.__pin
@@ -194,13 +195,23 @@ export default function GlobeStage({ place, analysis, geo, vis, onError, focus, 
       })
     }
     if (analysis.kind === 'lifeline' && geo?.layers) {
+      // Lifted a little so the stretches to reopen lie over the closed roads they are part of, whatever loads first.
+      const lift = (xs) => xs.map((x) => { const g = Cesium.Cartographic.fromCartesian(x); return Cesium.Cartesian3.fromRadians(g.longitude, g.latitude, 25) })
+      for (const s of r.reopen || []) {
+        const e = v.entities.add({
+          position: Cesium.Cartesian3.fromDegrees(s.lon, s.lat, 25),
+          label: { text: `${s.rank}`, font: 'bold 14px DM Sans', fillColor: C('#07090e'), showBackground: true, backgroundColor: C(REOPEN_HEX), backgroundPadding: new Cesium.Cartesian2(8, 5), disableDepthTestDistance: Number.POSITIVE_INFINITY },
+        })
+        e.__tag = 'reopen'; e.__pin = `Reopen ${ordinal(s.rank)}: ${s.roads.join(', ')}`; d.ents.push(e)
+      }
       const statusById = new Map(r.facilities.map((f) => [String(f.id), f.status]))
       addDs(geo.layers, { stroke: C('#ffffff') }, (e) => prop(e, 'layer'), (e) => {
         const layer = prop(e, 'layer')
         if (layer === 'flood' && e.polygon) { e.polygon.material = C('#4fb8ff', 0.3); e.polygon.outline = false }
         else if (e.polyline) {
-          e.polyline.width = layer === 'blocked_road' ? 5 : 4
-          e.polyline.material = layer === 'blocked_road' ? C('#f05258')
+          if (layer === 'reopen') e.polyline.positions = lift(e.polyline.positions.getValue(Cesium.JulianDate.now()))
+          e.polyline.width = layer === 'reopen' ? 9 : layer === 'blocked_road' ? 5 : 4
+          e.polyline.material = layer === 'reopen' ? C(REOPEN_HEX) : layer === 'blocked_road' ? C('#f05258')
             : layer === 'route_baseline' ? new Cesium.PolylineDashMaterialProperty({ color: C('#a0aab8'), dashLength: 14 }) : C('#F2D16D')
         } else if (layer === 'hub') {
           e.billboard = undefined

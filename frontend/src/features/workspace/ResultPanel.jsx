@@ -3,14 +3,14 @@ import { AnalysisError, Button, ErrorState, LevelBadge, LinkButton, Skeleton, St
 import Briefing from '../../components/Briefing'
 import Sparkline from '../../components/Sparkline'
 import { KIND_LABEL, fmt, signal, day } from '../../lib/format'
-import { periodLine } from '../report/runInfo'
-import { STATUS_HEX } from '../../lib/severity'
+import { periodLine, reopenNames, reopenNote, reopenRoads } from '../report/runInfo'
+import { REOPEN_HEX, STATUS_HEX } from '../../lib/severity'
 import { LIMITS_KM2, bboxKm2 } from './ToolForms'
 
 export const LAYERS = {
   detection: [['overlay', 'Radar flood overlay'], ['polygons', 'Flood polygons']],
   risk: [['districts', 'District risk']],
-  lifeline: [['flood', 'Flood extent'], ['blocked_road', 'Blocked roads'], ['route_baseline', 'Normal routes'], ['route_crisis', 'Crisis routes'], ['facility', 'Facilities']],
+  lifeline: [['flood', 'Flood extent'], ['blocked_road', 'Blocked roads'], ['route_baseline', 'Normal routes'], ['route_crisis', 'Crisis routes'], ['reopen', 'Roads to reopen first'], ['facility', 'Facilities']],
   forecast: [['marker', 'Forecast marker']],
 }
 
@@ -69,6 +69,23 @@ function Layers({ kind, vis, setVis }) {
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** The flooded stretches that reconnect the most facilities. Choosing one flies the globe to it. */
+function Reopen({ r, onFocus }) {
+  if (reopenNote(r)) return <p className="text-xs text-mute">{reopenNote(r)}</p>
+  if (!r.reopen?.length) return null
+  return (
+    <div>
+      <p className="label mb-1">Roads to reopen first</p>
+      <ol>{r.reopen.map((s) => (
+        <li key={s.rank}><button type="button" onClick={() => onFocus(s)} className="flex min-h-[44px] w-full items-start gap-3 py-1.5 text-left text-sm hover:bg-white/5">
+          <span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full font-mono text-xs text-ink" style={{ background: REOPEN_HEX }}>{s.rank}</span>
+          <span className="min-w-0"><span className="block">Clear {reopenRoads(s)}</span><span className="block text-xs text-mute">Reconnects {reopenNames(s)}</span></span>
+        </button></li>
+      ))}</ol>
+    </div>
   )
 }
 
@@ -134,6 +151,7 @@ function Summary({ a, geoState, onFocus }) {
         ))}
         <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2.5 rounded-full border-2 border-[#F2D16D]" />route start</span>
       </p>
+      <Reopen r={r} onFocus={onFocus} />
       <Affected facilities={r.facilities} onFocus={onFocus} />
       {geoState.error && <p role="alert" className="text-xs text-sev-severe">Route layers could not load: {geoState.error.message}</p>}
     </div>

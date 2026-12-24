@@ -9,7 +9,7 @@ import { KIND_LABEL, day, fmt, ordinal, signal, when } from '../../lib/format'
 import { LEVEL_HEX } from '../../lib/severity'
 import { toast } from '../../app/toast'
 import ReportMap from './ReportMap'
-import { csvRows, geojsonFile, panelKey, periodLine, runLines, sources, toCsv } from './runInfo'
+import { csvRows, geojsonFile, panelKey, periodLine, reopenNames, reopenNote, reopenRoads, runLines, sources, toCsv } from './runInfo'
 import { JobProgress } from '../workspace/ResultPanel'
 
 const AX = { stroke: '#76829400', tick: { fill: '#a0aab8', fontSize: 11 }, tickLine: false, axisLine: { stroke: '#ffffff22' } }
@@ -90,6 +90,10 @@ function Lifeline({ a }) {
     <>
       <div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><Stat label="Facilities" value={s.total} /><Stat label="Cut off" value={s.cut_off} /><Stat label="Limited" value={s.limited} /><Stat label="Roads blocked" value={fmt(s.roads_blocked_km)} unit="km" /></div>
       <Chart title="Facility access" h={200} desc="Counts of accessible, limited and cut-off facilities"><BarChart data={data}><CartesianGrid stroke="#ffffff10" vertical={false} /><XAxis dataKey="name" {...AX} /><YAxis allowDecimals={false} {...AX} /><Tooltip {...TT} /><Bar dataKey="n" name="Facilities">{data.map((d) => <Cell key={d.name} fill={d.fill} />)}</Bar></BarChart></Chart>
+      {r.reopen?.length > 0 && <div><p className="label mb-2">Roads to reopen first</p>
+        <Table caption="Roads to reopen first" head={['Order', 'Flooded road to clear', 'Reconnects', 'Facilities']} rows={r.reopen.map((x) => [x.rank, reopenRoads(x), x.reconnects.length, reopenNames(x, 8)])} />
+        <p className="mt-2 text-xs text-mute">Ranked by facilities reconnected per kilometre cleared; each step assumes the ones above it are done. Flood depth and road damage are not known, so check on the ground first.</p></div>}
+      {reopenNote(r) && <p className="text-sm text-mute">{reopenNote(r)}</p>}
       <Table caption="Facilities" head={['Facility', 'Type', 'Status', 'Normal route', 'Crisis route', 'Detour']} rows={r.facilities.map((f) => [f.name, f.type.replace('_', ' '), f.status === 'cut_off' ? '✕ Cut off' : f.status === 'limited' ? '! Limited' : '✓ Accessible', f.baseline_m == null ? '–' : `${fmt(f.baseline_m / 1000, 1)} km`, f.crisis_m == null ? 'No route' : `${fmt(f.crisis_m / 1000, 1)} km`, f.detour_factor == null ? '–' : `${fmt(f.detour_factor, 2)}×`])} />
     </>
   )

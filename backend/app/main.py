@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import mimetypes
 import re
@@ -22,7 +23,7 @@ from app.config import BACKEND_DIR, get_settings
 from app.db import engine
 from app.errors import error_body, install_error_handlers, redact
 from app.routers import analyses, auth, billing, forecast, osm, places
-from app.security import client_ip
+from app.security import client_ip, session_claims
 
 VERSION = "2.0.0"
 # Python 3.12 does not know WebP: the files went out as text/plain, and so were gzipped for nothing.
@@ -55,38 +56,45 @@ async def lifespan(_: FastAPI):
 
 class BodyLimit:
     """Pure ASGI middleware: 413 once more than max_bytes of request body arrive, whatever the headers claim.
-    `larger` maps a path prefix to its own limit; only MAX_LARGE such bodies are held in memory at once."""
+    `larger` maps a path prefix to its own limit for signed-in users' uploads. Only a few of those are held in memory at
+    once, few per user and not for long, so nobody can fill the memory or keep everyone else out."""
 
-    MAX_LARGE = 3
+    MAX_LARGE, MAX_LARGE_EACH, LARGE_S = 4, 2, 60
 
     def __init__(self, app, max_bytes: int, larger: dict[str, int] | None = None):
         self.app, self.max_bytes, self.larger = app, max_bytes, larger or {}
-        self.large = 0
+        self.large: list[str] = []  # the users whose large bodies are arriving now
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         max_bytes = next((n for prefix, n in self.larger.items()
                           if scope["method"] == "PUT" and scope["path"].startswith(prefix)), None)
-        if max_bytes is None:
+        who = (session_claims(Request(scope)) or {}).get("sub") if max_bytes else None
+        if who is None:
             return await self._limited(scope, receive, send, self.max_bytes)
-        if self.large >= self.MAX_LARGE:
+        if len(self.large) >= self.MAX_LARGE or self.large.count(who) >= self.MAX_LARGE_EACH:
             return await JSONResponse(error_body("busy", "Too many uploads at once. Try again shortly."), status_code=503)(
                 {"type": "http"}, None, send)
-        self.large += 1
+        self.large.append(who)
         try:
-            return await self._limited(scope, receive, send, max_bytes)
+            return await self._limited(scope, receive, send, max_bytes, asyncio.get_running_loop().time() + self.LARGE_S)
         finally:
-            self.large -= 1
+            self.large.remove(who)
 
-    async def _limited(self, scope, receive, send, max_bytes: int):
+    async def _limited(self, scope, receive, send, max_bytes: int, deadline: float | None = None):
         declared = dict(scope.get("headers") or []).get(b"content-length")
         if declared and declared.isdigit() and int(declared) > max_bytes:
             return await self._reject(send)
         # Buffer the body (bounded by max_bytes) before the app sees it, then replay it.
         body, more = bytearray(), True
         while more:
-            msg = await receive()
+            try:
+                async with asyncio.timeout_at(deadline):
+                    msg = await receive()
+            except TimeoutError:
+                return await JSONResponse(error_body("timeout", "The upload took too long."), status_code=408)(
+                    {"type": "http"}, None, send)
             if msg["type"] == "http.disconnect":
                 return
             body += msg.get("body", b"")

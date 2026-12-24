@@ -83,3 +83,13 @@ One container, all four analyses in a row on real data, no out-of-memory kill:
 
 Lifeline time depends mostly on how busy Overpass is. Peak memory was 455 MiB at 0.1 CPU and 475 MiB at 1 CPU: the
 margin is thin, so keep one job worker. Denser road networks and larger boundary files than these are untested.
+
+## Road network rewrite (24 Dec 2026)
+
+| Check | Before (OSMnx) | After (`services/roads.py`) |
+|---|---|---|
+| Greater Mumbai, build the network: extra memory | about 1.4 GB | about 110 MB |
+| Greater Mumbai, build the network: time on a laptop | 59 s | 1.8 s (3.3 s with flood, routing and ranking) |
+| Vashi, distances from three starts, with and without a flood | reference | identical at all 8,258 reachable points |
+
+Vashi in a real browser against a local server: 5 to 7 s from pressing Run to the result, roads downloaded by the browser.

@@ -20,11 +20,12 @@ from scipy.spatial import cKDTree
 from shapely.geometry import mapping
 from shapely.ops import linemerge
 
+from app.errors import AnalysisError
 from app.services.http import iter_items
 
 EARTH_M = 6_371_009.0
 M_PER_DEG = np.pi / 180 * EARTH_M
-MAX_POINTS = 3_000_000
+MAX_WAYS, MAX_POINTS = 400_000, 1_000_000  # Greater Mumbai has 65,000 and 340,000
 FORWARD, BACKWARD = {"yes", "true", "1"}, {"-1", "reverse"}
 
 
@@ -135,8 +136,9 @@ def read(path: Path) -> Roads | None:
                 refs.extend(el["nodes"])
                 ref_way.extend([len(names)] * len(el["nodes"]))
                 names.append(_name(tags))
-            if len(ids) > MAX_POINTS or len(refs) > 2 * MAX_POINTS:
-                raise ValueError("too many road points")
+            if len(names) > MAX_WAYS or max(len(ids), len(refs) // 2) > MAX_POINTS:
+                raise AnalysisError("too_many_roads", "This area has more roads than one run can handle. Choose a smaller "
+                                                      "place, such as one city district.")
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"not a road network: {exc!r}") from exc
 

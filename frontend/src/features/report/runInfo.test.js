@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapStyle, periodLine, runLines, sources, toCsv } from './runInfo'
+import { mapStyle, periodLine, reopenNames, reopenNote, reopenRoads, runLines, sources, toCsv } from './runInfo'
 import { day, ordinal } from '../../lib/format'
 import { frame } from './ReportMap'
 
@@ -29,6 +29,15 @@ describe('runLines and sources', () => {
   it('colours map features by what they mean and leaves unknown layers out', () => {
     expect(mapStyle('lifeline', { layer: 'facility', status: 'cut_off', name: 'A' })).toMatchObject({ fill: '#f05258', label: 'A: cut off' })
     expect(mapStyle('lifeline', { layer: 'other' })).toBe(null)
+  })
+  it('says what to reopen, for whom, and why the list can be empty', () => {
+    const s = { rank: 1, roads: ['Palm Beach Road', 'NH 48'], flooded_m: 1240, reconnects: ['A', 'B', 'C', 'D', 'E'].map((name) => ({ name })) }
+    expect(reopenRoads(s)).toBe('1.2 km of Palm Beach Road, NH 48')
+    expect(reopenRoads({ ...s, flooded_m: 340 })).toMatch(/^340 m of/)
+    expect(reopenNames(s)).toBe('A, B, C, D and 1 more')
+    expect(mapStyle('lifeline', { layer: 'reopen', rank: 2, name: 'NH 48' }).label).toBe('Reopen 2nd: NH 48')
+    expect(reopenNote({ reopen: [], summary: { cut_off: 3 } })).toMatch(/stands in the water/)
+    expect([reopenNote({ reopen: [], summary: { cut_off: 0 } }), reopenNote({ summary: { cut_off: 3 } }), reopenNote({ reopen: [s], summary: { cut_off: 5 } })]).toEqual([null, null, null])
   })
   it('marks a circle lifeline as a scenario', () => {
     const a = { kind: 'lifeline', created_at: '2026-12-22T10:00:00Z', params: { flood: { source: 'circle', radius_m: 1100, lat: 19.08, lon: 73 }, facility_types: ['hospital'] }, result: {} }
