@@ -91,7 +91,7 @@ Briefing = { source: "rules"|"llm", headline: string, bullets: string[], caveats
 | GET | `/health` | — | `{status:"ok", version}`; never touches the database, so uptime checks don't keep Neon awake |
 | GET | `/health/db` | — | `{status:"ok"|"degraded", version, checks:{db:bool}}` |
 | POST | `/osm/queries` | an analysis request | `{queries:[{key, query}]}`: Overpass queries for the browser to run; empty when the server already has them |
-| PUT | `/osm/{key}` | gzipped Overpass reply, ≤ 8 MB (80 MB unpacked) | `204` |
+| PUT | `/osm/{key}` | gzipped Overpass reply, ≤ 16 MB (160 MB unpacked) | `204` |
 | GET | `/auth/providers` | — | `{google: bool}` |
 | POST | `/auth/signup` | `{email, password (≥10 chars), name?}` | `201 {user}` + cookie · `409 conflict` |
 | POST | `/auth/login` | `{email, password}` | `{user}` + cookie · `401 invalid_credentials` · `429` per email+IP (10 / 15 min), per IP (50; IPv6 by /64) and per account (100, skipped for a signed trusted-device cookie) |

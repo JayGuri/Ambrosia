@@ -20,8 +20,8 @@ from app.security import current_user
 from app.services import osm
 
 router = APIRouter(prefix="/osm", tags=["osm"])
-MAX_GZIP = 8 << 20
-MAX_JSON = 80 << 20  # all of Greater Mumbai is 27 MB
+MAX_GZIP = 16 << 20  # Delhi is 14 MB, and 101 MB unpacked
+MAX_JSON = 160 << 20
 
 
 @router.post("/queries")

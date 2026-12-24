@@ -6,9 +6,13 @@ to scale out, replace `submit` with a queue (e.g. RQ/Celery) — runners stay un
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import gc
 import heapq
 import itertools
 import logging
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -113,7 +117,18 @@ def submit(analysis_id: str, plan: str = "free") -> None:
 def _run_next() -> None:
     with _queue_lock:
         _, _, analysis_id = heapq.heappop(_queue)
-    execute(analysis_id)
+    try:
+        execute(analysis_id)
+    finally:
+        _give_back_memory()
+
+
+def _give_back_memory() -> None:
+    """Return freed memory to the system. glibc keeps it, and on a 512 MB host the next big city then doesn't fit."""
+    gc.collect()
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError, AttributeError):  # musl has no malloc_trim
+            ctypes.CDLL(None).malloc_trim(0)
 
 
 def _fail(analysis_id: str, code: str, message: str) -> None:

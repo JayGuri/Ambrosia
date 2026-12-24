@@ -34,8 +34,8 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
 
 HEDGE_S = 12.0  # how long one mirror may stay silent before a second is asked alongside it
 VISITOR_TTL_S = 3600
-VISITOR_FILES_EACH, VISITOR_BYTES_EACH = 6, 100 << 20  # per user, so nobody can push out everyone else's files
-VISITOR_BYTES = 300 << 20  # for everyone together; losing a file only costs time
+VISITOR_FILES_EACH, VISITOR_BYTES_EACH = 6, 200 << 20  # per user, so nobody can push out everyone else's files
+VISITOR_BYTES = 500 << 20  # for everyone together; losing a file only costs time
 VISITOR_MAX_JSON = 3 << 20  # visitors' files read whole; road networks are read piece by piece and may be bigger
 BROWSER_MAP = ("The roads and places for this run were downloaded from OpenStreetMap by the browser of the person who ran "
                "it. The server checked that they are well formed, not that they are true.")

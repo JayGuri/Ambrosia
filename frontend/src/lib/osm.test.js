@@ -31,3 +31,15 @@ it('never stands in the way: other kinds are skipped and failures are left to th
   osm.queries.mockRejectedValue(new Error('422'))
   await sendMap('risk', {})
 })
+it('waits and asks again when it was only asked too often', async () => {
+  vi.useFakeTimers()
+  let asked = 0
+  vi.stubGlobal('fetch', vi.fn(async () => (++asked <= 2 ? { ok: false, status: 429 } : reply(GOOD))))
+  osm.queries.mockResolvedValue({ queries: [{ key: 'k1', query: 'roads' }] })
+  const done = sendMap('lifeline', {})
+  await vi.advanceTimersByTimeAsync(6000)
+  vi.useRealTimers()
+  await done
+  expect(asked).toBe(3)
+  expect(osm.upload).toHaveBeenCalledTimes(1)
+})

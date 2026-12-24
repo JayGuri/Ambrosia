@@ -314,3 +314,18 @@ def test_lifeline_level_grows_with_the_share_cut_off():
     assert level_for(s(15, 0)) == "severe"    # >= 30%
     assert level_for(s(0, 10)) == "moderate" and level_for(s(0, 3)) == "low"
     assert level_for(s(15, 0), scenario=True) == "scenario"
+
+
+def test_caps_on_places_and_drawn_roads_are_disclosed(authed, grid_world, monkeypatch):
+    flood = {"source": "circle", "lat": 19.0 + 3 * STEP, "lon": 73.0 + 3 * STEP, "radius_m": 240}
+    full = authed.post("/api/analyses", json=payload(flood)).json()["analysis"]["result"]
+    assert "nearest to where" not in str(full["briefing"]["caveats"]) and "map draws" not in str(full["briefing"]["caveats"])
+    monkeypatch.setattr(lifeline, "MAX_FACILITIES", 2)
+    monkeypatch.setattr(lifeline, "MAX_CLOSED_DRAWN", 1)
+    a = authed.post("/api/analyses", json=payload(flood)).json()["analysis"]
+    notes = " ".join(a["result"]["briefing"]["caveats"])
+    assert "lists 3 such places here. This run checked the 2 nearest" in notes and "map draws the 1 with" in notes
+    assert a["result"]["summary"]["total"] == 2
+    assert a["result"]["summary"]["roads_blocked_km"] == full["summary"]["roads_blocked_km"]  # every closed road still counts
+    gj = json.loads(authed.get(f"/api/analyses/{a['id']}/files/lifeline.geojson").content)
+    assert sum(f["properties"]["layer"] == "blocked_road" for f in gj["features"]) == 1

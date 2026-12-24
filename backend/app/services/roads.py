@@ -25,7 +25,7 @@ from app.services.http import iter_items
 
 EARTH_M = 6_371_009.0
 M_PER_DEG = np.pi / 180 * EARTH_M
-MAX_WAYS, MAX_POINTS = 400_000, 1_000_000  # Greater Mumbai has 65,000 and 340,000
+MAX_WAYS, MAX_POINTS = 400_000, 1_000_000  # Greater Mumbai has 58,000 and 336,000, Delhi 166,000 and 754,000
 FORWARD, BACKWARD = {"yes", "true", "1"}, {"-1", "reverse"}
 
 
@@ -87,12 +87,17 @@ class Roads:
     def one_way_round(self, segments: np.ndarray) -> np.ndarray:
         """`segments` with each two-way street counted once."""
         a, b = np.minimum(self.u[segments], self.v[segments]), np.maximum(self.u[segments], self.v[segments])
-        return segments[np.unique(a * self.n + b, return_index=True)[1]]
+        return segments[np.unique(a.astype(np.int64) * self.n + b, return_index=True)[1]]
+
+    def by_way(self, segments: np.ndarray) -> list[np.ndarray]:
+        """`segments` split into one group per street."""
+        segments = segments[np.argsort(self.way[segments], kind="stable")]
+        return np.split(segments, np.flatnonzero(np.diff(self.way[segments])) + 1) if len(segments) else []
 
     def segments_on(self, path: list[int]) -> np.ndarray:
         """The segments a route of points runs along."""
         p = np.asarray(path, np.int64)
-        return np.searchsorted(self.u * self.n + self.v, p[:-1] * self.n + p[1:])
+        return np.searchsorted(self.u.astype(np.int64) * self.n + self.v, p[:-1] * self.n + p[1:])
 
     def line(self, path: Iterable[int]) -> dict[str, Any]:
         return {"type": "LineString", "coordinates": [[round(float(self.x[i]), 6), round(float(self.y[i]), 6)] for i in path]}
@@ -125,7 +130,7 @@ def read(path: Path) -> Roads | None:
 
     Reads one element at a time, and raises ValueError for anything malformed: the file may come from a browser."""
     ids, xs, ys = array("q"), array("d"), array("d")
-    refs, ref_way, direction, names = array("q"), array("l"), array("b"), []
+    refs, ref_way, direction, names, seen = array("q"), array("i"), array("b"), [], {}
     try:
         for el in iter_items(path, "elements", max_item=4 << 20):
             if el["type"] == "node":
@@ -138,37 +143,43 @@ def read(path: Path) -> Roads | None:
                 direction.append(-1 if one in BACKWARD else 1 if one in FORWARD or tags.get("junction") == "roundabout" else 0)
                 refs.extend(el["nodes"])
                 ref_way.extend([len(names)] * len(el["nodes"]))
-                names.append(_name(tags))
+                name = _name(tags)
+                names.append(seen.setdefault(name, name))  # one copy of each name: a city has thousands of "minor road"
             if len(names) > MAX_WAYS or max(len(ids), len(refs) // 2) > MAX_POINTS:
                 raise AnalysisError("too_many_roads", "This area has more roads than one run can handle. Choose a smaller "
                                                       "place, such as one city district.")
     except (KeyError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(f"not a road network: {exc!r}") from exc
 
-    node, x, y = np.array(ids, np.int64), np.array(xs), np.array(ys)
+    del seen
+    # A big city must fit beside the rest of the app in 512 MB: read the arrays in place, and keep indexes at 32 bits.
+    node, x, y = np.frombuffer(ids, np.int64), np.frombuffer(xs), np.frombuffer(ys)
     if not (np.all(np.abs(x) <= 180) and np.all(np.abs(y) <= 90)):  # also false for NaN
         raise ValueError("coordinates out of range")
     node, first = np.unique(node, return_index=True)
     x, y = x[first], y[first]
-    ref, ref_way = np.array(refs, np.int64), np.array(ref_way, np.int64)
+    del ids, xs, ys
+    ref, ref_way = np.frombuffer(refs, np.int64), np.frombuffer(ref_way, np.int32)
     if not len(node) or len(ref) < 2:
         return None
-    at = np.minimum(np.searchsorted(node, ref), len(node) - 1)
+    at = np.minimum(np.searchsorted(node, ref), len(node) - 1).astype(np.int32)
     known = node[at] == ref
     pair = (ref_way[:-1] == ref_way[1:]) & known[:-1] & known[1:] & (at[:-1] != at[1:])
     a, b, w = at[:-1][pair], at[1:][pair], ref_way[:-1][pair]
-    d = np.array(direction, np.int8)[w]
+    del ref, at, known, pair, refs, ref_way
+    d = np.frombuffer(direction, np.int8)[w]
     u, v = np.concatenate((a[d >= 0], b[d <= 0])), np.concatenate((b[d >= 0], a[d <= 0]))
     way = np.concatenate((w[d >= 0], w[d <= 0]))
+    del a, b, w, d
     if not len(u):
         return None
 
     _, label = connected_components(coo_matrix((np.ones(len(u), np.int8), (u, v)), shape=(len(node),) * 2), directed=False)
     keep = label == np.bincount(label).argmax()
-    x, y, new = x[keep], y[keep], np.cumsum(keep) - 1
+    x, y, new = x[keep], y[keep], np.cumsum(keep, dtype=np.int32) - 1
     inside = keep[u]
     u, v, way = new[u[inside]], new[v[inside]], way[inside]
-    key, first = np.unique(u * len(x) + v, return_index=True)  # sorts by (u, v) and drops duplicated segments
+    first = np.unique(u.astype(np.int64) * len(x) + v, return_index=True)[1]  # sorts by (u, v) and drops duplicated segments
     u, v, way = u[first], v[first], way[first]
 
     p1, p2 = np.radians(y[u]), np.radians(y[v])

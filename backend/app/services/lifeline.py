@@ -55,6 +55,7 @@ def level_for(summary: dict, scenario: bool = False) -> str:
 MAX_SNAP_M = 1500
 MAX_FACILITIES = 300
 MAX_ROUTES = 80
+MAX_CLOSED_DRAWN = 4000  # a 20 km flood over Delhi closes 103,000 roads: too many for a browser, or for 512 MB
 
 
 def flood_from_detection(user_id: str, analysis_id: str) -> Any:
@@ -206,8 +207,13 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
     hub_xy = (float(net.x[hub]), float(net.y[hub]))
     closed_once = net.one_way_round(np.flatnonzero(closed))  # a two-way street is one road, not two
     blocked_m = float(net.length[closed_once].sum())
-    blocked_feats = [{"type": "Feature", "geometry": net.shape(closed_once[net.way[closed_once] == w]),
-                      "properties": {"layer": "blocked_road", "name": net.names[w]}} for w in np.unique(net.way[closed_once])]
+    by_way = net.by_way(closed_once)
+    if len(by_way) > MAX_CLOSED_DRAWN:
+        caveats.append(f"The flood closes {len(by_way):,} roads. All of them count; the map draws the {MAX_CLOSED_DRAWN:,} "
+                       "with the longest flooded stretches.")
+        by_way = sorted(by_way, key=lambda segs: float(net.length[segs].sum()), reverse=True)[:MAX_CLOSED_DRAWN]
+    blocked_feats = [{"type": "Feature", "geometry": net.shape(segs),
+                      "properties": {"layer": "blocked_road", "name": net.names[net.way[segs[0]]]}} for segs in by_way]
 
     ctx.report("Finding routes on normal roads", 0.55)
     base_len, base_from = net.distances(hub)
@@ -216,7 +222,10 @@ def run(ctx: jobs.JobContext, params: dict[str, Any]) -> jobs.JobOutput:
 
     ctx.report("Checking each facility", 0.85)
     facilities.sort(key=lambda f: (f["lon"] - hub_xy[0]) ** 2 + (f["lat"] - hub_xy[1]) ** 2)
-    facilities = facilities[:MAX_FACILITIES]
+    if len(facilities) > MAX_FACILITIES:
+        caveats.append(f"OpenStreetMap lists {len(facilities):,} such places here. This run checked the {MAX_FACILITIES} "
+                       "nearest to where the routes start; move the start to check others.")
+        facilities = facilities[:MAX_FACILITIES]
     # Each facility is served by the nearest road that normally can be driven to from the hub.
     nodes, dists = net.nearest([f["lon"] for f in facilities], [f["lat"] for f in facilities],
                                among=np.flatnonzero(np.isfinite(base_len)))

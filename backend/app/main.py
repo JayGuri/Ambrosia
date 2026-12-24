@@ -59,7 +59,7 @@ class BodyLimit:
     `larger` maps a path prefix to its own limit for signed-in users' uploads. Only a few of those are held in memory at
     once, few per user and not for long, so nobody can fill the memory or keep everyone else out."""
 
-    MAX_LARGE, MAX_LARGE_EACH, LARGE_S = 4, 2, 60
+    MAX_LARGE, MAX_LARGE_EACH, LARGE_S = 3, 2, 60
 
     def __init__(self, app, max_bytes: int, larger: dict[str, int] | None = None):
         self.app, self.max_bytes, self.larger = app, max_bytes, larger or {}
@@ -104,14 +104,15 @@ class BodyLimit:
             more = msg.get("more_body", False)
             if len(body) > max_bytes:
                 return await self._reject(send)
-        sent = False
+        whole, sent = bytes(body), False
+        body.clear()  # one copy, not two: a big city's roads are 14 MB
 
         async def replay():
             nonlocal sent
             if sent:
                 return await receive()
             sent = True
-            return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return {"type": "http.request", "body": whole, "more_body": False}
 
         await self.app(scope, replay, send)
 
