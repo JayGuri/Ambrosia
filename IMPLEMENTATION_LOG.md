@@ -134,6 +134,9 @@ Findings in `docs/history/round-2-review.md`. All 15 addressed except R2-11 (the
 - Found: a route could start on a one-way stub at the edge of the map, from which nothing can be reached. Starts are now chosen from roads that can be driven both to and from.
 - Found: the host's health check queried the database, which kept Neon awake whenever the site was up. It no longer does.
 - New: lifeline ranks which flooded roads to reopen first, by the facilities each stretch reconnects per kilometre cleared.
+- Uploads are limited per user, in number and size, and count from the moment they start, so nobody can crowd others out.
+- The browser asks for a place's outline first; from the server's shared address that request nearly always failed.
+- Wording fixed after a run on a real flood: headlines name only the facility types that were found, and unnamed roads read as such.
 
 ## Open
 

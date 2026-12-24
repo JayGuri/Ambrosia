@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, Depends, Path, Response
 from app.errors import ApiError
 from app.models import User
 from app.schemas import AnalysisIn
-from app.security import current_user, osm_upload_limiter
+from app.security import current_user
 from app.services import osm
 
 router = APIRouter(prefix="/osm", tags=["osm"])
@@ -42,9 +42,8 @@ def queries(req: Annotated[AnalysisIn, Body()], _: User = Depends(current_user))
 @router.put("/{key}", status_code=204)
 def upload(key: Annotated[str, Path(pattern=r"^[0-9a-f]{40}$")], body: Annotated[bytes, Body(media_type="application/gzip")],
            user: User = Depends(current_user)) -> Response:
-    """One gzipped Overpass reply. Its content is checked when the analysis reads it."""
-    if wait := osm_upload_limiter.acquire(user.id):
-        raise ApiError(429, "rate_limited", f"Too many map uploads. Try again in {wait // 60 + 1} minutes.")
+    """One gzipped Overpass reply. Its content is checked when the analysis reads it. BodyLimit (main.py) limits how
+    many each user may send."""
     path = osm.visitor_file(user.id, key)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(".part")

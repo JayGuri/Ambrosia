@@ -161,7 +161,8 @@ def facilities_for(bbox: list[float], types: list[str], caveats: list[str],
             continue
         seen.add(p["osm_id"])
         tags = p["tags"]
-        out.append({"id": p["osm_id"], "name": tags.get("name:en") or tags.get("name") or t.replace("_", " ").title(),
+        name = tags.get("name:en") or tags.get("name") or t.replace("_", " ").title()
+        out.append({"id": p["osm_id"], "name": " ".join(name.split()),
                     "type": t, "lat": p["lat"], "lon": p["lon"]})
     return out
 

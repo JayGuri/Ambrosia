@@ -119,7 +119,10 @@ def lifeline(place: str, summary: dict, facilities: list[dict], types: list[str]
              reopen: list[dict] | None = None) -> dict[str, Any]:
     name = place.split(",")[0]
     total, cut, lim = summary["total"], summary["cut_off"], summary["limited"]
-    kinds = " and ".join(PLURAL.get(t, t.replace("_", " ") + "s") for t in types[:2]) + (" and more" if len(types) > 2 else "")
+    found = {t: v["total"] for t, v in (summary.get("by_type") or {}).items()}
+    types = sorted(found, key=found.get, reverse=True) or types  # name what is there, most common first
+    kinds = (", " if len(types) > 2 else " and ").join(PLURAL.get(t, t.replace("_", " ") + "s") for t in types[:2])
+    kinds += " and more" if len(types) > 2 else ""
     if not cut and not lim:
         head = f"All {total} {kinds} {name} stay reachable by road from the hub."
     else:

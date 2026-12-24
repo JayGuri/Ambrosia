@@ -26,13 +26,15 @@ it('asks the server when the browser is refused or finds nothing', async () => {
     expect(await searchPlaces('vashi', live())).toEqual([{ name: 'Vashi' }])
   }
 })
-it('fetches the outline itself when the server cannot, simplified until the server accepts it', async () => {
-  places.lookup.mockRejectedValue(new Error('503'))
+it('fetches the outline itself, simplified until the server accepts it, and asks the server only when it cannot', async () => {
   const item = (n) => [{ boundingbox: ['15', '17', '73', '75'], geojson: { type: 'Polygon', coordinates: [Array.from({ length: n }, () => [74, 16])] } }]
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(reply(item(9000))).mockResolvedValueOnce(reply(item(800))))
   const got = await placeOutline({ osm_type: 'relation', osm_id: 9 })
   expect(got.bbox).toEqual([73, 15, 75, 17])
   expect(got.boundary.coordinates[0]).toHaveLength(800)
+  expect(places.lookup).not.toHaveBeenCalled()
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('blocked')))
+  places.lookup.mockResolvedValueOnce({ place: { bbox: [1, 2, 3, 4] } }).mockRejectedValueOnce(new Error('503'))
+  expect((await placeOutline({ osm_type: 'relation', osm_id: 9 })).bbox).toEqual([1, 2, 3, 4])
   expect(await placeOutline({ osm_type: 'relation', osm_id: 9 })).toBeNull()
 })

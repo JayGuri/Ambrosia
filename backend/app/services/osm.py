@@ -34,7 +34,8 @@ MIRRORS = ("https://overpass-api.de/api/interpreter",
 
 HEDGE_S = 12.0  # how long one mirror may stay silent before a second is asked alongside it
 VISITOR_TTL_S = 3600
-VISITOR_FILES_EACH, VISITOR_BYTES = 6, 300 << 20  # per user, and for everyone together; losing a file only costs time
+VISITOR_FILES_EACH, VISITOR_BYTES_EACH = 6, 100 << 20  # per user, so nobody can push out everyone else's files
+VISITOR_BYTES = 300 << 20  # for everyone together; losing a file only costs time
 VISITOR_MAX_JSON = 3 << 20  # visitors' files read whole; road networks are read piece by piece and may be bigger
 BROWSER_MAP = ("The roads and places for this run were downloaded from OpenStreetMap by the browser of the person who ran "
                "it. The server checked that they are well formed, not that they are true.")
@@ -56,13 +57,16 @@ def visitor_file(user_id: str, key: str) -> Path:
 def prune_visitor_files() -> None:
     with contextlib.suppress(OSError):  # another request may be tidying up too
         files = sorted((get_settings().http_cache / "visitor").glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-        total, each = 0, Counter()
+        total, count, size = 0, Counter(), Counter()  # of the files that stay
         for f in files:
             stat, owner = f.stat(), f.name.rsplit("-", 1)[0]
-            total += stat.st_size
-            each[owner] += 1
-            if each[owner] > VISITOR_FILES_EACH or total > VISITOR_BYTES or time.time() - stat.st_mtime > VISITOR_TTL_S:
+            if (count[owner] >= VISITOR_FILES_EACH or size[owner] + stat.st_size > VISITOR_BYTES_EACH
+                    or total + stat.st_size > VISITOR_BYTES or time.time() - stat.st_mtime > VISITOR_TTL_S):
                 f.unlink(missing_ok=True)
+                continue
+            total += stat.st_size
+            size[owner] += stat.st_size
+            count[owner] += 1
 
 
 def _ask(url: str, query: str, timeout: float) -> Path:

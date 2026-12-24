@@ -134,7 +134,7 @@ def test_read_builds_the_directed_network(tmp_path):
     links = {(round(net.y[u] - 19, 3), round(net.y[v] - 19, 3)) for u, v in zip(net.u, net.v, strict=True)}
     assert links == {(0, .001), (.001, 0), (.001, .002), (.002, .001), (.002, .003)}  # the spur runs one way only
     assert np.allclose(net.length, 111.2, atol=0.1)
-    assert net.names[:2] == ["Main Street", "Unnamed primary road"]
+    assert net.names[:2] == ["Main Street", "an unnamed primary road"]
     start = int(net.nearest(73.0, 19.003, among=net.main_part())[0][0])
     assert net.y[start] == pytest.approx(19.002)  # never the end of a one-way spur: nothing can be reached from there
     metres, before = net.distances(start)
@@ -200,6 +200,11 @@ def test_lifeline_headline_grammar():
     s = {"total": 26, "cut_off": 1, "limited": 1, "accessible": 24, "roads_blocked_km": 1.0}
     h = briefing.lifeline("around Vashi", s, [], ["hospital", "police"], [])["headline"]
     assert h == "1 of 26 hospitals and police stations around Vashi is cut off and 1 needs a detour of at least 20%."
+    h = briefing.lifeline("around Vashi", {**s, "cut_off": 0, "limited": 0}, [], ["clinic", "hospital", "school"], [])["headline"]
+    assert h == "All 26 clinics, hospitals and more around Vashi stay reachable by road from the hub."
+    by = {t: {"total": n, "cut_off": 0, "limited": 0} for t, n in (("clinic", 1), ("hospital", 17), ("school", 8))}
+    h = briefing.lifeline("around Vashi", {**s, "by_type": by}, [], ["clinic", "fire_station", "hospital", "school"], [])["headline"]
+    assert h.startswith("1 of 26 hospitals, schools and more around Vashi is cut off")  # no fire stations were found
 
 
 def test_lifeline_bullets_singular_and_truncation():
@@ -293,11 +298,11 @@ def test_facilities_of_every_type_come_from_one_query(monkeypatch):
     from app.services import osm
 
     calls = []
-    pts = [{"osm_id": "n1", "lat": 0, "lon": 0, "tags": {"healthcare": "hospital", "amenity": "clinic", "name": "A"}},
+    pts = [{"osm_id": "n1", "lat": 0, "lon": 0, "tags": {"healthcare": "hospital", "amenity": "clinic", "name": " A \u00a0  1 "}},
            {"osm_id": "n2", "lat": 0, "lon": 0, "tags": {"amenity": "school"}}]
     monkeypatch.setattr(osm, "points", lambda bbox, sels, **kw: calls.append(sels) or pts)
     got = lifeline.facilities_for([0, 0, 1, 1], ["hospital", "clinic", "school"], [])
-    assert len(calls) == 1 and [(f["id"], f["type"], f["name"]) for f in got] == [("n1", "hospital", "A"), ("n2", "school", "School")]
+    assert len(calls) == 1 and [(f["id"], f["type"], f["name"]) for f in got] == [("n1", "hospital", "A 1"), ("n2", "school", "School")]
 
 
 def test_lifeline_level_grows_with_the_share_cut_off():

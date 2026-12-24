@@ -23,7 +23,7 @@ from app.config import BACKEND_DIR, get_settings
 from app.db import engine
 from app.errors import error_body, install_error_handlers, redact
 from app.routers import analyses, auth, billing, forecast, osm, places
-from app.security import client_ip, session_claims
+from app.security import client_ip, osm_upload_limiter, session_claims
 
 VERSION = "2.0.0"
 # Python 3.12 does not know WebP: the files went out as text/plain, and so were gzipped for nothing.
@@ -76,6 +76,9 @@ class BodyLimit:
         if len(self.large) >= self.MAX_LARGE or self.large.count(who) >= self.MAX_LARGE_EACH:
             return await JSONResponse(error_body("busy", "Too many uploads at once. Try again shortly."), status_code=503)(
                 {"type": "http"}, None, send)
+        if wait := osm_upload_limiter.acquire(who):  # counted before the body arrives, so abandoned uploads count too
+            return await JSONResponse(error_body("rate_limited", f"Too many map uploads. Try again in {wait // 60 + 1} minutes."),
+                                      status_code=429)({"type": "http"}, None, send)
         self.large.append(who)
         try:
             return await self._limited(scope, receive, send, max_bytes, asyncio.get_running_loop().time() + self.LARGE_S)

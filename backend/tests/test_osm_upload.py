@@ -98,6 +98,20 @@ def test_old_uploads_are_cleared_away(client, no_mirrors, monkeypatch):
     assert len(list(folder.iterdir())) == 2
 
 
+def test_one_users_files_cannot_push_out_anothers(no_mirrors, monkeypatch):
+    import os
+    monkeypatch.setattr(osm, "VISITOR_BYTES_EACH", 200)
+    monkeypatch.setattr(osm, "VISITOR_BYTES", 300)
+    files = [osm.visitor_file("bob", "0"), *(osm.visitor_file("ana", str(i)) for i in range(5))]  # bob's is the oldest
+    files[0].parent.mkdir(parents=True)
+    now = osm.time.time()
+    for i, f in enumerate(files):
+        f.write_bytes(b"0" * 100)
+        os.utime(f, (now - 60 + i,) * 2)
+    osm.prune_visitor_files()
+    assert [f.name for f in files if f.exists()] == ["bob-0.json", "ana-3.json", "ana-4.json"]
+
+
 def test_too_many_roads_is_explained_and_not_retried(client, no_mirrors, monkeypatch):
     from app.services import roads
     monkeypatch.setattr(roads, "MAX_POINTS", 10)
@@ -114,7 +128,7 @@ def test_large_uploads_need_a_session_take_turns_and_time_out():
 
     from app.main import BodyLimit
     from app.models import User
-    from app.security import issue_session
+    from app.security import issue_session, osm_upload_limiter
 
     def cookie(uid):
         r = Response()
@@ -147,6 +161,9 @@ def test_large_uploads_need_a_session_take_turns_and_time_out():
         await asyncio.sleep(0.05)
         assert await put(limit, big, "ana") == 503 and await put(limit, big, "bob") == 204  # ana can't crowd bob out
         assert [await t for t in slow] == [408, 408] and limit.large == []
+        while not osm_upload_limiter.acquire("ana"):  # the two abandoned uploads were counted too
+            pass
+        assert await put(limit, big, "ana") == 429 and await put(limit, big, "bob") == 204
 
     asyncio.run(scenario())
 

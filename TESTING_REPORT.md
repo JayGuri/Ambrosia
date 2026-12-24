@@ -93,3 +93,12 @@ margin is thin, so keep one job worker. Denser road networks and larger boundary
 | Vashi, distances from three starts, with and without a flood | reference | identical at all 8,258 reachable points |
 
 Vashi in a real browser against a local server: 5 to 7 s from pressing Run to the result, roads downloaded by the browser.
+
+**On a real flood** (Larkana region, August to September 2022, 3,500 km², local server): radar found 951 km² of new water,
+and lifeline then took 9 s: 11 of 28 hospitals and health units cut off, and five stretches ranked. The first, 712 m,
+reconnects two health units.
+
+**Live site** (`f7b6136`, two full journeys): Vashi took 8 to 21 s (290 s before) and Kolhapur risk 80 s in the second
+journey (159 s before). Neither journey was fully clean: screenshots of the globe timed out on three steps in the first and
+on one in the second, after the results had loaded. The test browser draws without a graphics card, at about 5 frames a
+second; the same detection result ran at 60 frames a second on ordinary Intel graphics.

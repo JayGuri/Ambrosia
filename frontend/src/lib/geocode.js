@@ -44,7 +44,6 @@ const count = (c) => (typeof c[0] === 'number' ? 1 : c.reduce((n, x) => n + coun
 
 /** The real outline and box of a found place, or null when nobody can supply it. */
 export async function placeOutline(p) {
-  try { return (await places.lookup(p, AbortSignal.timeout(6000))).place } catch { /* ask OpenStreetMap from here */ }
   try {
     const signal = AbortSignal.timeout(8000)
     for (const polygon_threshold of [0.0005, 0.003, 0.02]) {
@@ -53,6 +52,6 @@ export async function placeOutline(p) {
       const area = ['Polygon', 'MultiPolygon'].includes(x.geojson?.type)
       if (!area || count(x.geojson.coordinates) <= MAX_POINTS) return { bbox: [w, s, e, n], boundary: area ? x.geojson : null, area_km2: null }
     }
-  } catch { /* fall through */ }
-  return null
+  } catch { /* the server may still have it */ }
+  try { return (await places.lookup(p, AbortSignal.timeout(6000))).place } catch { return null }
 }

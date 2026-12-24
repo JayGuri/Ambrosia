@@ -111,10 +111,13 @@ def route(before: np.ndarray, target: int) -> list[int]:
     return path[::-1]
 
 
+UNNAMED = "an unnamed"
+
+
 def _name(tags: dict[str, Any]) -> str:
     kind = str(tags.get("highway") or "road").removesuffix("_link").replace("_", " ")
     generic = {"unclassified": "minor road", "road": "road", "living street": "street"}.get(kind, f"{kind} road")
-    return str(tags.get("name:en") or tags.get("name") or tags.get("ref") or f"Unnamed {generic}")[:120]
+    return str(tags.get("name:en") or tags.get("name") or tags.get("ref") or f"{UNNAMED} {generic}")[:120]
 
 
 def read(path: Path) -> Roads | None:
@@ -203,7 +206,9 @@ def reopen_first(roads: Roads, hub: int, closed: np.ndarray, stranded: dict[str,
             name = roads.names[roads.way[i]]
             by_name[name] = by_name.get(name, 0) + float(roads.length[i])
         longest = roads.u[max(segs, key=lambda i: roads.length[i])]  # somewhere on it, for the map to fly to
-        steps.append({"roads": sorted(by_name, key=by_name.get, reverse=True)[:3], "flooded_m": round(metres(stretch)),
+        longest_first = sorted(by_name, key=by_name.get, reverse=True)
+        named = [n for n in longest_first if not n.startswith(UNNAMED)]
+        steps.append({"roads": named[:3] or longest_first[:1], "flooded_m": round(metres(stretch)),
                       "lat": round(float(roads.y[longest]), 6), "lon": round(float(roads.x[longest]), 6),
                       "reconnects": back, "geometry": roads.shape(segs)})
         needs = {f: s - stretch for f, s in needs.items() if f not in back}
